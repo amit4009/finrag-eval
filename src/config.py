@@ -43,7 +43,7 @@ RERANK_EXCERPT_CHARS = 2000   # E7: how much of each candidate page the reranker
 
 # generation + judging (one judge model everywhere, unlike the tutorial)
 GENERATOR_MODEL = "gpt-4o-mini"
-GENERATOR_TOOLS = "none"      # "none" | "calculator" (E8: arithmetic through a calculate tool)
+GENERATOR_TOOLS = "calculator"     # "none" | "calculator" (E8: arithmetic through a calculate tool)
 JUDGE_MODEL = "gpt-4o-mini"
 
 
