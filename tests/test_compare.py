@@ -13,21 +13,24 @@ def verdict(base, cand):
 
 # ---- registry: which rule each metric gets ----
 
-def test_retrieval_metrics_have_zero_tolerance():
-    for mid in ["retriever.hit_at_5.avg_score", "retriever.mrr.avg_score",
-                "retriever.doc_hit_at_5.avg_score", "retriever.filter_accuracy.avg_score"]:
+def test_rule_based_retrieval_metrics_have_zero_tolerance():
+    # the filters are rules; the LLM reranker only reorders pages inside them
+    for mid in ["retriever.doc_hit_at_5.avg_score", "retriever.filter_accuracy.avg_score"]:
         assert rule_for(mid)["tol"] == 0 and not rule_for(mid).get("questions"), mid
 
 
-def test_generator_flip_metrics_allow_one_question():
-    for mid in ["generator.numeric_match_stated.avg_score", "application.numeric_match_stated.avg_score"]:
-        assert rule_for(mid)["questions"] == 1, mid
+def test_flip_metrics_allow_two_questions():
+    # E7 x4: hit@5 and numeric_match_stated each flipped on the same 2 questions
+    for mid in ["retriever.hit_at_5.avg_score", "generator.numeric_match_stated.avg_score",
+                "application.numeric_match_stated.avg_score"]:
+        assert rule_for(mid)["questions"] == 2, mid
 
 
 def test_judge_tolerances_are_per_metric():
-    # correctness is ~3x less noisy than faithfulness: one shared 0.05 was wrong both ways
-    assert rule_for("application.correctness_[geval].avg_score")["tol"] == 0.03
-    assert rule_for("generator.faithfulness.avg_score")["tol"] == 0.06
+    # measured per metric on Phase 3 (n=105); one shared 0.05 was wrong both ways
+    assert rule_for("application.correctness_[geval].avg_score")["tol"] == 0.04
+    assert rule_for("pipeline.faithfulness_attempted.avg_score")["tol"] == 0.06
+    assert rule_for("retriever.mrr.avg_score")["tol"] == 0.03
     assert rule_for("some.unmeasured_metric.avg_score")["tol"] == 0.05   # default
 
 
@@ -39,36 +42,36 @@ def test_plain_faithfulness_is_info_attempted_is_guarded():
 
 # ---- compare: the noise cases that produced false REVIEWs ----
 
-def test_one_numeric_flip_out_of_7_is_flat():
-    # Phase 2 noise rerun: 6/7 -> 5/7 on an identical pipeline
-    assert verdict({"generator__numeric_match_stated__avg_score": 6 / 7, "generator__numeric_match_stated__n": 7},
-                   {"generator__numeric_match_stated__avg_score": 5 / 7, "generator__numeric_match_stated__n": 7}
+def test_two_numeric_flips_out_of_35_are_flat():
+    # E7 noise rerun 2: 32/35 -> 30/35 with identical retrieved pages
+    assert verdict({"application__numeric_match_stated__avg_score": 32 / 35, "application__numeric_match_stated__n": 35},
+                   {"application__numeric_match_stated__avg_score": 30 / 35, "application__numeric_match_stated__n": 35}
                    ) == "PASS"
 
 
-def test_two_numeric_flips_out_of_7_regress():
-    assert verdict({"generator__numeric_match_stated__avg_score": 6 / 7, "generator__numeric_match_stated__n": 7},
-                   {"generator__numeric_match_stated__avg_score": 4 / 7, "generator__numeric_match_stated__n": 7}
+def test_three_numeric_flips_out_of_35_regress():
+    assert verdict({"application__numeric_match_stated__avg_score": 32 / 35, "application__numeric_match_stated__n": 35},
+                   {"application__numeric_match_stated__avg_score": 29 / 35, "application__numeric_match_stated__n": 35}
                    ) == "REVIEW"
 
 
-def test_one_lost_retrieval_hit_regresses():
-    # deterministic: losing 1/47 hits is real, even though it's under 0.05
-    assert verdict({"retriever__hit_at_5__avg_score": 28 / 47, "retriever__hit_at_5__n": 47},
-                   {"retriever__hit_at_5__avg_score": 27 / 47, "retriever__hit_at_5__n": 47}
-                   ) == "REVIEW"
+def test_two_lost_retrieval_hits_are_flat_three_regress():
+    # E7 reruns: hit@5 totals 80/79/80/81 of 105
+    base = {"retriever__hit_at_5__avg_score": 81 / 105, "retriever__hit_at_5__n": 105}
+    assert verdict(base, {"retriever__hit_at_5__avg_score": 79 / 105, "retriever__hit_at_5__n": 105}) == "PASS"
+    assert verdict(base, {"retriever__hit_at_5__avg_score": 78 / 105, "retriever__hit_at_5__n": 105}) == "REVIEW"
 
 
 def test_judge_noise_within_measured_band_is_flat():
-    # E1 noise rerun: generator faithfulness 0.905 -> 0.849 on an identical pipeline
-    assert verdict({"generator__faithfulness__avg_score": 0.9047},
-                   {"generator__faithfulness__avg_score": 0.8488}) == "PASS"
+    # E7 noise reruns: correctness 0.680 -> 0.654 on an identical pipeline
+    assert verdict({"application__correctness_[geval]__avg_score": 0.6804},
+                   {"application__correctness_[geval]__avg_score": 0.6539}) == "PASS"
 
 
 def test_correctness_drop_beyond_its_noise_regresses():
-    # 0.04 would have passed the old shared 0.05; correctness noise is ~0.007
-    assert verdict({"application__correctness_[geval]__avg_score": 0.39},
-                   {"application__correctness_[geval]__avg_score": 0.35}) == "REVIEW"
+    # a 0.05 drop sat inside the old shared 0.05; correctness noise is ~0.011
+    assert verdict({"application__correctness_[geval]__avg_score": 0.665},
+                   {"application__correctness_[geval]__avg_score": 0.615}) == "REVIEW"
 
 
 def test_plain_faithfulness_drop_no_longer_triggers_review():

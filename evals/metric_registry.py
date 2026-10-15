@@ -66,29 +66,37 @@ QUALITY_GUARD   = {"direction": "higher", "kind": "guardrail", "tol": 0.05, "rel
 #     loose for some and too tight for others -> per-metric MEASURED_TOL below.
 #     (A first estimate from ONE pair of runs said 0.05 was enough; the second
 #     pair disproved it. Recalibrate with evals.noise as runs accumulate.)
+#
+# Phase 3 recalibration (105 dev questions), E7 llm_rerank: four identical runs.
+# The LLM reranker makes retrieval nondeterministic, but narrowly: hit@5 flipped
+# on the same 2 questions every time (totals 80/79/80/81), and 7 questions moved
+# rank (MRR spread 0.019). Doc hit and filter accuracy never moved -- the filters
+# are rules, the reranker only reorders pages inside them -> still exact.
+# numeric_match_stated flipped on the same 2 questions with IDENTICAL retrieved
+# pages (totals 32/31/30/31): generator noise, larger at n=35 than at n=7.
 EXACT_GUARD     = {"direction": "higher", "kind": "guardrail", "tol": 0.0, "rel_tol": 0.0}
-ONE_FLIP_GUARD  = {"direction": "higher", "kind": "guardrail", "tol": 0.0, "rel_tol": 0.0, "questions": 1}
+TWO_FLIP_GUARD  = {"direction": "higher", "kind": "guardrail", "tol": 0.0, "rel_tol": 0.0, "questions": 2}
 
-EXACT_RETRIEVAL = ("retriever.hit_at_", "retriever.mrr.", "retriever.doc_hit_at_",
-                   "retriever.filter_accuracy.")
-GENERATOR_FLIPS = (".numeric_match_stated.",)
+EXACT_RETRIEVAL = ("retriever.doc_hit_at_", "retriever.filter_accuracy.")
+FLIP_METRICS    = ("retriever.hit_at_", ".numeric_match_stated.")
 # lenient numeric match (any number anywhere) is info: judge-agreement labels showed
 # it crediting right numbers in the working when the conclusion was wrong
 LENIENT_NUMERIC = ".numeric_match."
 
 #                                                  tol    sigma   df
-# Groups: naive x2, E1 x3, E4 x2 (7 snapshots). The two newest metrics only
-# exist in E1 x2 + E4 x2 (df=2): provisional. Both move with the set of
-# questions the model chooses to answer.
+# Phase 3 (n=105), the set every gate now runs on. Groups: E5 x2, E6 x2,
+# E7 x4 (8 snapshots). Phase 2's n=47 values were looser for most metrics but
+# too tight for correctness (0.03 -> 0.04).
 MEASURED_TOL = {
-    "application.correctness_[geval].avg_score":  0.03,  # 0.006   4
-    "retriever.contextual_recall.avg_score":      0.03,  # 0.008   4
-    "pipeline.contextual_relevancy.avg_score":    0.03,  # 0.008   4
-    "pipeline.answer_relevancy.avg_score":        0.05,  # 0.017   4
-    "generator.answer_relevancy.avg_score":       0.07,  # 0.023   4
-    "generator.faithfulness.avg_score":           0.06,  # 0.021   4
-    "pipeline.faithfulness_attempted.avg_score":  0.10,  # 0.033   2
-    "pipeline.answer_rate.avg_score":             0.07,  # 0.024   2
+    "application.correctness_[geval].avg_score":  0.04,  # 0.011   5
+    "retriever.contextual_recall.avg_score":      0.03,  # 0.010   5
+    "pipeline.contextual_relevancy.avg_score":    0.03,  # 0.005   5
+    "pipeline.answer_relevancy.avg_score":        0.03,  # 0.007   5
+    "generator.answer_relevancy.avg_score":       0.03,  # 0.009   5
+    "generator.faithfulness.avg_score":           0.04,  # 0.012   5
+    "pipeline.faithfulness_attempted.avg_score":  0.06,  # 0.019   5
+    "pipeline.answer_rate.avg_score":             0.04,  # 0.013   5
+    "retriever.mrr.avg_score":                    0.03,  # 0.009   3  (E7 x4 only)
 }
 
 # Operational metrics -- direct measurements, unchanged.
@@ -127,8 +135,8 @@ def rule_for(metric_id):
             return EXACT_GUARD
         if LENIENT_NUMERIC in mid:
             return INFO
-        if any(part in mid for part in GENERATOR_FLIPS):
-            return ONE_FLIP_GUARD
+        if any(part in mid for part in FLIP_METRICS):
+            return TWO_FLIP_GUARD
         if mid in MEASURED_TOL:
             return {**QUALITY_GUARD, "tol": MEASURED_TOL[mid]}
         # plain faithfulness rewards refusals (they make no claims); the

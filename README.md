@@ -484,10 +484,28 @@ went from about 1,450 s to 1,740 s. No rerank call failed in either run.
 **Retrieval is no longer exactly repeatable.** An identical re-run
 ([`e7_noise_rerun.json`](baselines/e7_noise_rerun.json)) changed hit@5 on 1 of 105 questions and
 MRR by 0.016. The registry's zero tolerance for retrieval metrics assumed a deterministic
-retriever, so that rerun alone shows REVIEW. Every answer metric stayed within its measured
-tolerance, and E7's retrieval gains are about 10x this variation. Calibrating a retrieval
-tolerance for the LLM reranker needs more re-runs; until then, retrieval REVIEWs under E7 are
-read against this pair.
+retriever, so that rerun alone shows REVIEW. E7's retrieval gains are about 10x this variation.
+
+**Tolerances recalibrated on four identical E7 runs** ([`e7_llm_rerank`](baselines/e7_llm_rerank.json),
+[`e7_noise_rerun`](baselines/e7_noise_rerun.json), [`e7_noise_rerun2`](baselines/e7_noise_rerun2.json),
+[`e7_noise_rerun3`](baselines/e7_noise_rerun3.json)). The reranker's noise turned out to be narrow:
+
+| Metric | 4 runs | What moved | New tolerance |
+|---|---|---|---|
+| hit@5 | 80, 79, 80, 81 of 105 | the same 2 questions each time | 2 questions |
+| MRR | 0.619–0.638 | ranks of 7 questions | 0.03 (2.77σ) |
+| doc hit@5, filter accuracy | identical | nothing: the filters are rules | exact |
+| numeric match (stated) | 32, 31, 30, 31 of 35 | the same 2 questions, **with identical retrieved pages** | 2 questions |
+
+The numeric flips are the generator, not the reranker: the same five pages produced a right
+answer in one run and a wrong one in the next. At n=35 that noise reaches 2 questions, so the
+old 1-question rule (set on 7 Phase 2 questions) gave a false REVIEW on an unchanged pipeline.
+The judge tolerances were also re-measured on Phase 3 alone (n=105; E5 ×2, E6 ×2, E7 ×4; 5
+degrees of freedom), since every gate now runs on that set. Most got tighter. Correctness got
+looser (0.03 → 0.04), because its spread across the E7 runs (0.027) was already close to the
+old limit. With the new tolerances, every pair of identical runs, in both directions, compares
+PASS, and the E6 and E7 verdicts are unchanged. They are fitted to n=105 and are not meant for
+re-scoring Phase 2.
 
 E7 is now [`baseline.json`](baselines/baseline.json); E6 is kept as
 [`phase3_e6_baseline.json`](baselines/phase3_e6_baseline.json).

@@ -62,7 +62,8 @@ def main():
     groups = [[_load(p) for p in arg.split(",")] for arg in sys.argv[1:]]
     print(f"{'metric':<46}{'df':>4}{'sigma':>8}{'spread':>8}{'tol':>7}")
     for mid, (sigma, df, spread) in pooled_noise(groups).items():
-        tol = "exact" if sigma == 0 else f"{suggest_tolerance(sigma):.2f}"
+        # spread, not sigma: identical floats can leave sigma at ~1e-17
+        tol = "exact" if spread == 0 else f"{suggest_tolerance(sigma):.2f}"
         print(f"{mid:<46}{df:>4}{sigma:>8.3f}{spread:>8.3f}{tol:>7}")
 
 
