@@ -10,6 +10,8 @@ shape as the tutorial's prompt, rewritten for financial filings:
     made the model commit to a number before doing the arithmetic)
   - show the arithmetic for computed metrics, so a wrong number is diagnosable
   - cite [doc_name p.N] for every figure
+  - E8 (config.GENERATOR_TOOLS = "calculator"): do the arithmetic with a
+    calculate tool instead of in the model's head
 
 Each context chunk arrives already labelled by format_chunk(), so the model can
 cite it. Page numbers are 0-based, matching FinanceBench's evidence_page_num.
@@ -18,18 +20,33 @@ cite it. Page numbers are 0-based, matching FinanceBench's evidence_page_num.
     generate_stream(query, context) -> yields the answer as it's produced (TTFT)
 """
 
+from langchain_core.messages import ToolMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 
 from src import config
+from src.calculator import calculate
 
 ABSTAIN = "I don't have enough information in the provided filings to answer that."
 
 llm = ChatOpenAI(model=config.GENERATOR_MODEL, temperature=0)
 
-prompt = ChatPromptTemplate.from_template(
-    """
+USE_CALCULATOR = config.GENERATOR_TOOLS == "calculator"
+MAX_TOOL_ROUNDS = 20          # one calculation per round; a stuck model still has to answer
+
+WORK_RULE = (
+    "- Work through the answer first: identify the figures you need, state each input and its value, and do "
+    "any arithmetic step by step so the result can be checked. Round only at the end, as the question asks."
+)
+CALCULATOR_WORK_RULE = (
+    "- Work through the answer first: identify the figures you need, state each input and its value, and "
+    "do every arithmetic step with the calculate tool, not in your head. Pass it unrounded inputs, carry its "
+    "exact results into the next step, and round only at the end, as the question asks. Show each "
+    "calculation and its result in your answer so it can be checked."
+)
+
+TEMPLATE = """
 You are a financial analyst assistant. Answer the question using ONLY the excerpts from company filings provided below.
 
 Rules:
@@ -62,10 +79,16 @@ Rules:
 
 Answer:
 """
-).partial(abstain=ABSTAIN)
+if USE_CALCULATOR:             # E8 swaps one rule; the prompt is otherwise identical
+    assert WORK_RULE in TEMPLATE
+    TEMPLATE = TEMPLATE.replace(WORK_RULE, CALCULATOR_WORK_RULE)
+
+prompt = ChatPromptTemplate.from_template(TEMPLATE).partial(abstain=ABSTAIN)
 
 
 chain = prompt | llm | StrOutputParser()
+tool_llm = llm.bind_tools([calculate], parallel_tool_calls=False)   # one step at a time: in a
+                                                                      # parallel batch it combined the wrong results
 
 
 def _norm(text):
@@ -82,14 +105,43 @@ def format_chunk(doc_name, page, text):
     return f"[{doc_name} p.{page}]\n{text}"
 
 
+def _with_calculator(inputs):
+    """Stream the answer, running the calculator whenever the model asks for it.
+
+    Each round streams one model turn. A turn that calls the tool gets the results
+    appended and goes round again. Text from every turn is yielded, so working the
+    model writes alongside a tool call stays in the answer.
+    """
+    messages = prompt.format_messages(**inputs)
+    for _ in range(MAX_TOOL_ROUNDS):
+        turn = None
+        for chunk in tool_llm.stream(messages):
+            turn = chunk if turn is None else turn + chunk
+            if chunk.content:
+                yield chunk.content
+        if turn is None or not turn.tool_calls:
+            return
+        messages.append(turn)
+        for call in turn.tool_calls:
+            messages.append(ToolMessage(calculate.invoke(call["args"]), tool_call_id=call["id"]))
+        if turn.content:
+            yield "\n"
+    # out of rounds: one last turn with no tools bound forces a written answer
+    for chunk in llm.stream(messages):
+        if chunk.content:
+            yield chunk.content
+
+
 def generate(query: str, context: list[str]) -> str:
     """Generate a grounded, cited answer from the query and context chunks."""
-    return chain.invoke({"question": query, "context": "\n\n---\n\n".join(context)})
+    return "".join(generate_stream(query, context))
 
 
 def generate_stream(query: str, context: list[str]):
-    """Same prompt / model / chain as generate(), streamed chunk by chunk."""
-    for chunk in chain.stream({"question": query, "context": "\n\n---\n\n".join(context)}):
+    """The answer, chunk by chunk (TTFT). With the calculator, tool rounds run in between."""
+    inputs = {"question": query, "context": "\n\n---\n\n".join(context)}
+    stream = _with_calculator(inputs) if USE_CALCULATOR else chain.stream(inputs)
+    for chunk in stream:
         if chunk:                      # skip empty leading chunks
             yield chunk
 

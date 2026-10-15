@@ -43,6 +43,7 @@ RERANK_EXCERPT_CHARS = 2000   # E7: how much of each candidate page the reranker
 
 # generation + judging (one judge model everywhere, unlike the tutorial)
 GENERATOR_MODEL = "gpt-4o-mini"
+GENERATOR_TOOLS = "none"      # "none" | "calculator" (E8: arithmetic through a calculate tool)
 JUDGE_MODEL = "gpt-4o-mini"
 
 
@@ -75,5 +76,6 @@ def as_dict():
         **({"rerank_fetch_k": RERANK_FETCH_K, "rerank_model": RERANK_MODEL,
             "rerank_excerpt_chars": RERANK_EXCERPT_CHARS} if RETRIEVER == "llm_rerank" else {}),
         "generator_model": GENERATOR_MODEL,
+        **({"generator_tools": GENERATOR_TOOLS} if GENERATOR_TOOLS != "none" else {}),
         "judge_model": JUDGE_MODEL,
     }
