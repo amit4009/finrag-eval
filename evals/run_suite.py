@@ -115,6 +115,29 @@ def build_metadata(label):
 # ============================================================
 # 4. THE SUITE
 # ============================================================
+class AnswerOnce:
+    """The pipeline, answering each question once per run.
+
+    The pipeline (triad) and application evals both score the live pipeline's
+    answer to every question. Answering twice paid for two generations and let
+    the two evals score DIFFERENT answers to the same question (gpt-4o-mini isn't
+    deterministic at temperature 0). Now they judge the same one; each metric
+    still sees one answer per question, so its noise -- and its tolerance -- is
+    unchanged.
+    """
+
+    def __init__(self, rag):
+        self.rag = rag
+        self.retriever = rag.retriever
+        self.answers = {}
+
+    def invoke(self, query):
+        if query not in self.answers:
+            self.answers[query] = self.rag.invoke(query)
+        return self.answers[query]
+
+
+
 def run_suite(label="", quiet=False, full=False):
     """Build one pipeline, run every eval against it, return a snapshot dict.
 
@@ -130,7 +153,7 @@ def run_suite(label="", quiet=False, full=False):
     # --- build ONCE, inject everywhere ---
     usage.reset()
     print("Building pipeline (once)...")
-    rag = RagPipeline()
+    rag = AnswerOnce(RagPipeline())
     # The retriever eval measures the SAME retriever the pipeline uses, not a copy.
     retriever = rag.retriever
 
