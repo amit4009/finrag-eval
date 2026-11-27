@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅ |
+| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -509,3 +509,42 @@ re-scoring Phase 2.
 
 E7 is now [`baseline.json`](baselines/baseline.json); E6 is kept as
 [`phase3_e6_baseline.json`](baselines/phase3_e6_baseline.json).
+
+### E8: a calculator tool for the arithmetic. Rejected (PASS, but no gain).
+
+Two of E7's three numeric misses were arithmetic slips: rounding an intermediate result too early
+(Lockheed's 2-year CAGR came out 0.5% instead of 0.4%). E8 gives the generator a `calculate` tool
+([`src/calculator.py`](src/calculator.py): it walks the expression's syntax tree, no `eval`), one
+call per turn, and changes one prompt rule to "do every arithmetic step with the calculate tool".
+Snapshot: [`e8_calculator.json`](baselines/e8_calculator.json).
+
+| Metric | E7 | E8 | |
+|---|---|---|---|
+| correctness | 0.665 | 0.663 | flat |
+| numeric match (stated), pipeline | 32/35 | 31/35 | within E7's own 30–32 across 4 runs |
+| numeric match (stated), generator on gold pages | 30/35 | 31/35 | |
+| answer rate | 0.89 | 0.89 | |
+| suite time | 1,741 s | 2,677 s | +54% |
+
+`compare` says PASS: nothing regressed beyond tolerance. But nothing improved either, so the tool
+isn't worth its cost. The same four questions moved in both the pipeline and the gold-page eval, so
+the effect is real rather than noise, and it cancels out:
+
+- **Fixed 2** (Lockheed CAGR and one other): exact intermediate results, no early rounding.
+- **Broke 2:** Amazon's DPO used a wrong average accounts payable (34,466 instead of 29,962.5),
+  giving 107.97 days against 93.86. Corning's 3-year margin switched method, pooling three years'
+  totals instead of averaging the three margins (10.6% against 10.3%).
+
+The calculator fixes arithmetic, but E6's answer-last prompt had already fixed most of that. The
+remaining misses are choices of figure and formula, which a calculator can't fix. Tool calls
+aren't kept in the per-question records, so the DPO run can't show whether the tool got a wrong
+expression or the model wrote a number it never computed. Log those before retrying the idea.
+
+**Costs.** About 2.3 generator calls per question instead of 1, and the suite took 15 minutes
+longer. E8 is the first snapshot with a cost breakdown (`metadata.cost`): $0.76 for the run, of
+which judges $0.38, generator $0.21, reranker $0.17. It also used two suite savings added at the
+same time:
+- each question is answered once and both the pipeline and application evals score that answer
+- `--reuse` copies the baseline's two retrieval judges, since E8 left retrieval unchanged
+
+E7 stays the baseline; `GENERATOR_TOOLS` is back to `"none"`.
