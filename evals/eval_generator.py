@@ -29,7 +29,7 @@ from evals.harness import (
     summarize_scores,
 )
 from evals.numeric import numeric_match, numeric_match_stated
-from src import config
+from src import config, usage
 from src.generator import generate
 
 THRESHOLD = 0.7
@@ -57,6 +57,7 @@ def run():
         AnswerRelevancyMetric(threshold=THRESHOLD, model=config.JUDGE_MODEL, include_reason=True),
     ])
 
+    usage.count_judge(result)
     summary = summarize_by_metric(result)
     summary.update(summarize_scores("numeric_match", numeric, 1.0))
     summary.update(summarize_scores("numeric_match_stated", numeric_stated, 1.0))

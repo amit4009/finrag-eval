@@ -27,7 +27,7 @@ from evals.harness import (
     summarize_scores,
 )
 from evals.numeric import numeric_match, numeric_match_stated
-from src import config
+from src import config, usage
 from src.rag_pipeline import RagPipeline
 
 THRESHOLD = 0.7
@@ -76,6 +76,7 @@ def run(rag):
 
     result = evaluate(**JUDGE_RUN, test_cases=test_cases, metrics=[correctness_metric()])
 
+    usage.count_judge(result)
     summary = summarize_by_metric(result)
     summary.update(summarize_scores("numeric_match", numeric, 1.0))
     summary.update(summarize_scores("numeric_match_stated", numeric_stated, 1.0))

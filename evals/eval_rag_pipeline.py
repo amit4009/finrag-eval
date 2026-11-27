@@ -36,7 +36,7 @@ from evals.harness import (
     summarize_by_metric,
     summarize_scores,
 )
-from src import config
+from src import config, usage
 from src.generator import is_abstention
 from src.rag_pipeline import RagPipeline
 
@@ -62,6 +62,7 @@ def run(rag):
         FaithfulnessMetric(threshold=THRESHOLD, model=judge, include_reason=True),
         AnswerRelevancyMetric(threshold=THRESHOLD, model=judge, include_reason=True),
     ])
+    usage.count_judge(result)
     summary = summarize_by_metric(result)
 
     answered = summarize_by_metric(result, keep=lambda tr: not is_abstention(tr.actual_output))

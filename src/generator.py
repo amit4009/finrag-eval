@@ -25,12 +25,12 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 
-from src import config
+from src import config, usage
 from src.calculator import calculate
 
 ABSTAIN = "I don't have enough information in the provided filings to answer that."
 
-llm = ChatOpenAI(model=config.GENERATOR_MODEL, temperature=0)
+llm = ChatOpenAI(model=config.GENERATOR_MODEL, temperature=0, callbacks=[usage.counter("generator")])
 
 USE_CALCULATOR = config.GENERATOR_TOOLS == "calculator"
 MAX_TOOL_ROUNDS = 20          # one calculation per round; a stuck model still has to answer

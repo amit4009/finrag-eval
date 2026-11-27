@@ -44,7 +44,7 @@ from evals.harness import (
     summarize_by_metric,
     summarize_scores,
 )
-from src import config
+from src import config, usage
 from src.generator import format_chunk
 from src.ingest import doc_metadata, load_doc_info
 from src.query_filters import extract_filters
@@ -123,6 +123,7 @@ def run(retriever):
         hyperparameters={**config.as_dict(), "golden_set": f"financebench/{config.PHASE}"},
     )
 
+    usage.count_judge(result)
     summary = summarize_by_metric(result)
     # threshold 1.0: a question passes only on a hit (or a rank-1 hit, for MRR)
     summary.update(summarize_scores(f"hit_at_{k}", hits, 1.0))

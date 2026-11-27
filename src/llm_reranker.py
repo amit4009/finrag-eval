@@ -20,7 +20,7 @@ from langchain_openai import ChatOpenAI
 from langsmith import traceable
 from pydantic import BaseModel, Field
 
-from src import config
+from src import config, usage
 from src.retriever import FilteredRetriever
 
 
@@ -47,7 +47,7 @@ discuss the topic."""
 class LLMRerankRetriever(FilteredRetriever):
     def __init__(self, store, top_k):
         super().__init__(store, top_k)
-        llm = ChatOpenAI(model=config.RERANK_MODEL, temperature=0)
+        llm = ChatOpenAI(model=config.RERANK_MODEL, temperature=0, callbacks=[usage.counter("reranker")])
         self.chain = PROMPT | llm.with_structured_output(Ranking)
         self.cache = {}            # (query, candidate ids) -> ranked ids, for this run
 

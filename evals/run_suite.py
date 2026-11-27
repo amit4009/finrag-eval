@@ -38,7 +38,7 @@ from evals import (
 )
 from evals.harness import RECORDS
 from evals.metric_registry import rule_for
-from src import config
+from src import config, usage
 from src.rag_pipeline import RagPipeline
 
 load_dotenv()
@@ -128,6 +128,7 @@ def run_suite(label="", quiet=False, full=False):
     t_start = time.perf_counter()
 
     # --- build ONCE, inject everywhere ---
+    usage.reset()
     print("Building pipeline (once)...")
     rag = RagPipeline()
     # The retriever eval measures the SAME retriever the pipeline uses, not a copy.
@@ -136,16 +137,21 @@ def run_suite(label="", quiet=False, full=False):
     metrics = {}
 
     # --- QUALITY (component -> pipeline -> application) ---
+    # each stage tags the OpenAI calls it makes, so the cost report says where the money went
     print("\n[1/4] retriever eval...")
+    usage.set_stage("retriever")
     metrics.update(flatten_nested("retriever", eval_retriever.run(retriever)))
 
     print("\n[2/4] generator eval...")            # no pipeline: tests generate() on golden context
+    usage.set_stage("generator")
     metrics.update(flatten_nested("generator", eval_generator.run()))
 
     print("\n[3/4] pipeline (triad) eval...")
+    usage.set_stage("pipeline")
     metrics.update(flatten_nested("pipeline", eval_rag_pipeline.run(rag)))
 
     print("\n[4/4] application quality eval...")
+    usage.set_stage("application")
     metrics.update(flatten_nested("application", eval_application.run(rag)))
 
     elapsed = time.perf_counter() - t_start
@@ -170,6 +176,9 @@ def run_suite(label="", quiet=False, full=False):
             "suite_seconds": round(elapsed, 1),
             "full": full,
             "n_metrics": len(metrics),
+            # what the run cost in OpenAI chat calls: metadata, not a metric, so
+            # it never enters a verdict
+            "cost": usage.summary(),
         },
         "metrics": metrics,
     }
@@ -222,6 +231,7 @@ def main():
 
     snapshot = run_suite(label=args.label, quiet=args.quiet, full=args.full)
     print_snapshot(snapshot)
+    usage.print_summary(snapshot["metadata"]["cost"])
     path = write_snapshot(snapshot, out)
     print(f"\nwrote snapshot -> {path}")
 
