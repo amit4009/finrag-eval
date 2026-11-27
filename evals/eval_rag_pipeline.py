@@ -43,7 +43,7 @@ from src.rag_pipeline import RagPipeline
 THRESHOLD = 0.7
 
 
-def run(rag):
+def run(rag, relevancy=True):
     goldens = load_phase_goldens()
 
     test_cases = []
@@ -57,11 +57,14 @@ def run(rag):
         ))
 
     judge = config.JUDGE_MODEL
-    result = evaluate(**JUDGE_RUN, test_cases=test_cases, metrics=[
-        ContextualRelevancyMetric(threshold=THRESHOLD, model=judge, include_reason=True),
+    metrics = [
         FaithfulnessMetric(threshold=THRESHOLD, model=judge, include_reason=True),
         AnswerRelevancyMetric(threshold=THRESHOLD, model=judge, include_reason=True),
-    ])
+    ]
+    if relevancy:      # off when run_suite reuses the baseline's contextual relevancy
+        metrics.insert(0, ContextualRelevancyMetric(threshold=THRESHOLD, model=judge,
+                                                    include_reason=True))
+    result = evaluate(**JUDGE_RUN, test_cases=test_cases, metrics=metrics)
     usage.count_judge(result)
     summary = summarize_by_metric(result)
 

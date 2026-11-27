@@ -85,7 +85,7 @@ def filter_targets_gold(question, gold_doc_name, info):
                  and f["years"][:1] == [gold["doc_period"]])
 
 
-def run(retriever):
+def run(retriever, judge=True):
     goldens = load_phase_goldens()
     k = config.TOP_K
 
@@ -115,16 +115,17 @@ def run(retriever):
             actual_output="(generator not evaluated in this run)",
         ))
 
-    result = evaluate(
-        **JUDGE_RUN,
-        test_cases=test_cases,
-        metrics=[ContextualRecallMetric(threshold=THRESHOLD, model=config.JUDGE_MODEL,
-                                        include_reason=True)],
-        hyperparameters={**config.as_dict(), "golden_set": f"financebench/{config.PHASE}"},
-    )
-
-    usage.count_judge(result)
-    summary = summarize_by_metric(result)
+    summary = {}
+    if judge:          # off when run_suite reuses the baseline's contextual recall
+        result = evaluate(
+            **JUDGE_RUN,
+            test_cases=test_cases,
+            metrics=[ContextualRecallMetric(threshold=THRESHOLD, model=config.JUDGE_MODEL,
+                                            include_reason=True)],
+            hyperparameters={**config.as_dict(), "golden_set": f"financebench/{config.PHASE}"},
+        )
+        usage.count_judge(result)
+        summary = summarize_by_metric(result)
     # threshold 1.0: a question passes only on a hit (or a rank-1 hit, for MRR)
     summary.update(summarize_scores(f"hit_at_{k}", hits, 1.0))
     summary.update(summarize_scores("mrr", rrs, 1.0))

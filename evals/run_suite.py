@@ -113,7 +113,67 @@ def build_metadata(label):
 
 
 # ============================================================
-# 4. THE SUITE
+# 4. REUSE  (--reuse: carry over evals whose inputs didn't change)
+# ============================================================
+# An experiment changes ONE thing, so some evals measure exactly what the
+# baseline already measured. Two groups can be carried over from the baseline
+# instead of paid for again, each only when everything it depends on is equal:
+#
+#   retrieval_judges  contextual recall + contextual relevancy: judge only the
+#                     retrieved pages -> every config key except the generator's
+#   generator_eval    the generator on gold pages: no retrieval at all ->
+#                     generator model + tools, prompt hash, judge, question set
+#
+# The judge-free retrieval metrics (hit@5, MRR, ...) always run live: they're
+# free, and they show whether retrieval really is unchanged. The check reads
+# config, not code -- which is why every experiment lands its code behind a
+# config switch first ("E8 code: ... (generator tools still none)").
+# Noise reruns and the final test-set run must NOT use --reuse.
+GENERATOR_KEYS = ("generator_model", "generator_tools")
+
+
+def _retrieval_inputs(meta):
+    return {k: v for k, v in meta["config"].items() if k not in GENERATOR_KEYS}
+
+
+def _generator_inputs(meta):
+    cfg = meta["config"]
+    return {"prompt_hash": meta["prompt_hash"],
+            **{k: cfg.get(k) for k in (*GENERATOR_KEYS, "judge_model", "phase", "split")}}
+
+
+REUSE_GROUPS = {
+    "retrieval_judges": (("retriever.contextual_recall.", "pipeline.contextual_relevancy."),
+                         _retrieval_inputs),
+    "generator_eval": (("generator.",), _generator_inputs),
+}
+
+
+def reusable(baseline, meta):
+    """{group: {"metrics": {id: value}, "from": source}} for every group whose
+    inputs are identical in the baseline and this run; prints why others aren't."""
+    groups = {}
+    base_meta = baseline["metadata"]
+    for name, (prefixes, inputs) in REUSE_GROUPS.items():
+        then, now = inputs(base_meta), inputs(meta)
+        changed = sorted(k for k in then.keys() | now.keys() if then.get(k) != now.get(k))
+        carried = {mid: v for mid, v in baseline["metrics"].items() if mid.startswith(prefixes)}
+        if changed:
+            print(f"  reuse {name}: no ({', '.join(changed)} changed)")
+            continue
+        if not carried:
+            print(f"  reuse {name}: no (not in baseline)")
+            continue
+        # a value the baseline itself carried over keeps its original source
+        source = base_meta.get("reused", {}).get(name, {}).get(
+            "from", f"{base_meta['git_sha']} {base_meta['created_at']}")
+        groups[name] = {"metrics": carried, "from": source}
+        print(f"  reuse {name}: yes ({len(carried)} metrics from {source})")
+    return groups
+
+
+# ============================================================
+# 5. THE SUITE
 # ============================================================
 class AnswerOnce:
     """The pipeline, answering each question once per run.
@@ -138,7 +198,7 @@ class AnswerOnce:
 
 
 
-def run_suite(label="", quiet=False, full=False):
+def run_suite(label="", quiet=False, full=False, reuse=False):
     """Build one pipeline, run every eval against it, return a snapshot dict.
 
     By default the snapshot keeps only what drives a decision -- gates and
@@ -147,8 +207,17 @@ def run_suite(label="", quiet=False, full=False):
     registry; they're written only with full=True. The registry is the single
     source of truth: the same rules that decide the verdict decide what we
     persist.
+
+    reuse=True carries over the baseline's evals whose inputs this run didn't
+    change (see REUSE_GROUPS) instead of paying for them again.
     """
     t_start = time.perf_counter()
+    meta = build_metadata(label)
+    reused = {}
+    if reuse:
+        print(f"Reuse check against {BASELINE_PATH}:")
+        with open(BASELINE_PATH) as f:
+            reused = reusable(json.load(f), meta)
 
     # --- build ONCE, inject everywhere ---
     usage.reset()
@@ -163,15 +232,20 @@ def run_suite(label="", quiet=False, full=False):
     # each stage tags the OpenAI calls it makes, so the cost report says where the money went
     print("\n[1/4] retriever eval...")
     usage.set_stage("retriever")
-    metrics.update(flatten_nested("retriever", eval_retriever.run(retriever)))
+    metrics.update(flatten_nested("retriever", eval_retriever.run(
+        retriever, judge="retrieval_judges" not in reused)))
 
     print("\n[2/4] generator eval...")            # no pipeline: tests generate() on golden context
     usage.set_stage("generator")
-    metrics.update(flatten_nested("generator", eval_generator.run()))
+    if "generator_eval" in reused:
+        print("  reused from the baseline")
+    else:
+        metrics.update(flatten_nested("generator", eval_generator.run()))
 
     print("\n[3/4] pipeline (triad) eval...")
     usage.set_stage("pipeline")
-    metrics.update(flatten_nested("pipeline", eval_rag_pipeline.run(rag)))
+    metrics.update(flatten_nested("pipeline", eval_rag_pipeline.run(
+        rag, relevancy="retrieval_judges" not in reused)))
 
     print("\n[4/4] application quality eval...")
     usage.set_stage("application")
@@ -185,6 +259,10 @@ def run_suite(label="", quiet=False, full=False):
     if judge_errors:
         print(f"\nWARNING: {judge_errors} judge call(s) failed and were left out of the averages")
 
+    # carried-over values join AFTER the error count: their errors were the baseline's
+    for group in reused.values():
+        metrics.update(group["metrics"])
+
     # Trim to what matters unless --full: drop 'info' metrics (avg/min/max/n,
     # secondary latency/cost) and keep gates + guardrails. ~88 metrics -> ~22.
     # Per-metric n is always kept: compare scales some tolerances by it.
@@ -194,7 +272,7 @@ def run_suite(label="", quiet=False, full=False):
 
     snapshot = {
         "metadata": {
-            **build_metadata(label),
+            **meta,
             "judge_errors": judge_errors,
             "suite_seconds": round(elapsed, 1),
             "full": full,
@@ -202,6 +280,9 @@ def run_suite(label="", quiet=False, full=False):
             # what the run cost in OpenAI chat calls: metadata, not a metric, so
             # it never enters a verdict
             "cost": usage.summary(),
+            # which metrics were copied from the baseline rather than measured
+            **({"reused": {name: {"from": g["from"], "n_metrics": len(g["metrics"])}
+                           for name, g in reused.items()}} if reused else {}),
         },
         "metrics": metrics,
     }
@@ -246,13 +327,16 @@ def main():
     parser.add_argument("--out", default=None, help="custom output path")
     parser.add_argument("--label", default="", help="describe the change this snapshot represents")
     parser.add_argument("--quiet", action="store_true", help="suppress per-eval ops/safety chatter")
+    parser.add_argument("--reuse", action="store_true",
+                        help="carry over baseline evals whose inputs are unchanged "
+                             "(not for noise reruns or the test set)")
     parser.add_argument("--full", action="store_true",
                         help="also write info metrics (avg/min/max/n, secondary latency/cost)")
     args = parser.parse_args()
 
     out = args.out or (BASELINE_PATH if args.baseline else CANDIDATE_PATH)
 
-    snapshot = run_suite(label=args.label, quiet=args.quiet, full=args.full)
+    snapshot = run_suite(label=args.label, quiet=args.quiet, full=args.full, reuse=args.reuse)
     print_snapshot(snapshot)
     usage.print_summary(snapshot["metadata"]["cost"])
     path = write_snapshot(snapshot, out)
