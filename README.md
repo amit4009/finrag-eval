@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅ |
+| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -620,3 +620,45 @@ only retrieval), so the per-question records for that eval are in E7's.
 
 E10 is now [`baseline.json`](baselines/baseline.json); E7 is kept as
 [`phase3_e7_baseline.json`](baselines/phase3_e7_baseline.json).
+
+### E11: decline only when nothing in the excerpts bears on the question. Accepted (PASS).
+
+With the gold page in its top 5 (E10), the generator still declined on 7 questions, in two
+patterns:
+- **3 ignored the question's own fallback.** "If restructuring costs are not explicitly outlined
+  then state 0", "if gross margin is not a useful metric, state that". Nothing being reported
+  *was* the answer, and the model treated it as missing information.
+- **4 had relevant evidence that needed putting together:** an 8-K's agenda, a spin-off, the
+  drivers of an inventory increase.
+
+E11 splits the abstain rule in two:
+- follow the question's own fallback when the excerpts show that case
+- decline only when nothing in the excerpts bears on the question; otherwise answer and say
+  briefly what's missing
+
+Snapshot: [`e11_abstain_rule.json`](baselines/e11_abstain_rule.json).
+
+| Metric | E10 | **E11** | |
+|---|---|---|---|
+| correctness | 0.649 | **0.668** | |
+| answer rate | 0.905 | **0.962** | declines fell from 10 to 4 |
+| faithfulness (answered questions) | 0.830 | 0.836 | answering more didn't mean claiming more than the pages say |
+| answer relevancy | 0.868 | **0.892** | |
+| numeric match (stated) | 32/35 | 31/35 | flat; the flipped question also flipped in E9 |
+
+**Targets:**
+- **Now answered correctly:** AES restructuring ("0", as the question asks), AMCOR's 8-K agenda
+  (issuer substitution on senior notes) and Ulta's inventory increase (new stores). Boeing's
+  production rates and Ulta's SG&A, also previously declined, are answered too.
+- **Still declined:** American Express gross margin, Ulta debt securities, AMCOR restructuring
+  liability. JPM's gross margin now declines.
+
+**A side effect to fix:** the rule's example "state 0" leaked. Two yes/no questions now end
+"Final answer: 0": Pfizer's spin-off, which is also wrong, and PepsiCo's legal battles, where
+"no" was meant. E10 had none. E12 rewords the example.
+
+The retrieval judges were reused from E10 (`--reuse`: E11 changes only the prompt). The run cost
+$0.88.
+
+E11 is now [`baseline.json`](baselines/baseline.json); E10 is kept as
+[`phase3_e10_baseline.json`](baselines/phase3_e10_baseline.json).
