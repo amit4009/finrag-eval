@@ -43,3 +43,28 @@ def test_guarded_ops_metrics():
     assert rule_for("ops.cost.cost_per_query_usd")["kind"] == "guardrail"
     assert rule_for("ops.reliability.error_rate")["direction"] == "lower"
     assert rule_for("ops.latency.retrieval_p95_ms")["kind"] == "info"
+
+
+def test_a_cached_rerank_still_counts_its_original_time(monkeypatch):
+    import time as clock
+    from types import SimpleNamespace
+
+    from src import rag_pipeline
+    from src.llm_reranker import LLMRerankRetriever
+
+    docs = [SimpleNamespace(id=f"d{i}", page_content="", metadata={"doc_name": "X", "page": i})
+            for i in range(8)]
+    store = SimpleNamespace(similarity_search=lambda q, k, filter=None: docs)
+    retriever = LLMRerankRetriever(store, top_k=5)
+
+    def slow_rank(query, candidates):
+        clock.sleep(0.05)
+        return list(range(len(candidates)))
+    monkeypatch.setattr(retriever, "_rank", slow_rank)
+    monkeypatch.setattr(rag_pipeline, "generate", lambda q, ctx: "Final answer: 1")
+    monkeypatch.setattr(rag_pipeline, "build_retriever", lambda: retriever)
+
+    rag = rag_pipeline.RagPipeline()
+    first = rag.invoke("What was X's revenue in 2022?")["timings_ms"]["retrieval"]   # ranks: ~50 ms
+    again = rag.invoke("What was X's revenue in 2022?")["timings_ms"]["retrieval"]   # cache hit
+    assert first >= 50 and again >= 50              # the hit is charged the original ranking time

@@ -29,8 +29,13 @@ class RagPipeline:
         t0 = time.perf_counter()
 
         # 1. RETRIEVE
+        if hasattr(self.retriever, "cached_ms"):
+            self.retriever.cached_ms = 0.0
         docs = self.retriever.invoke(query)
         t1 = time.perf_counter()
+        # a rerank served from the run's cache took no time here; count the time
+        # the original call took, since a real query would have waited for it
+        skipped = getattr(self.retriever, "cached_ms", 0.0)
 
         # 2. UNPACK: labelled chunks for the generator (and the triad metrics),
         #    plus the bare (doc, page) list for judge-free retrieval scoring
@@ -43,8 +48,10 @@ class RagPipeline:
         answer = generate(query, context)
         t2 = time.perf_counter()
 
-        timings_ms = {"retrieval": 1000 * (t1 - t0), "generation": 1000 * (t2 - t1),
-                      "total": 1000 * (t2 - t0)}
+        retrieval = 1000 * (t1 - t0) + skipped
+        generation = 1000 * (t2 - t1)
+        timings_ms = {"retrieval": retrieval, "generation": generation,
+                      "total": retrieval + generation}
         return {"query": query, "context": context, "answer": answer, "sources": sources,
                 "timings_ms": timings_ms}
 

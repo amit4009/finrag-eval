@@ -16,6 +16,8 @@ differently run to run. Decisions are cached within a run, so every eval in one
 run sees the same ranking for the same question.
 """
 
+import time
+
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 from langsmith import traceable
@@ -52,6 +54,11 @@ class LLMRerankRetriever(FilteredRetriever):
         self.chain = PROMPT | llm.with_structured_output(Ranking)
         self.cache = {}            # (query, candidate ids) -> ranked ids, for this run
         self.failures = 0          # rerank calls that fell back to vector order (ops suite)
+        # latency: how long each ranking took when it was made, and the ranking time
+        # skipped by cache hits since the caller last reset it. A cache hit costs no
+        # time here, but a real user would have waited for the call (ops suite).
+        self.rank_ms = {}
+        self.cached_ms = 0.0
 
     @traceable(run_type="retriever", name="LLMRerankRetriever")
     def search(self, query, where):
@@ -62,7 +69,11 @@ class LLMRerankRetriever(FilteredRetriever):
 
         key = (query, tuple(d.id for d in candidates))
         if key not in self.cache:
+            t0 = time.perf_counter()
             self.cache[key] = self._rank(query, candidates)
+            self.rank_ms[key] = 1000 * (time.perf_counter() - t0)
+        else:
+            self.cached_ms += self.rank_ms.get(key, 0.0)
         order = self.cache[key]
         return [candidates[i] for i in order[: self.top_k]]
 

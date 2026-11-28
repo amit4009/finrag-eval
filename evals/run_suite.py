@@ -249,14 +249,19 @@ def save_checkpoint(path, state):
 
 
 def rerank_cache(retriever):
-    """The LLM reranker's {(query, candidate ids): order}, as JSON-able rows."""
-    return [[q, list(ids), order] for (q, ids), order in getattr(retriever, "cache", {}).items()]
+    """The LLM reranker's {(query, candidate ids): order}, as JSON-able rows, with
+    the time each ranking took (so resumed runs still report full latency)."""
+    rank_ms = getattr(retriever, "rank_ms", {})
+    return [[q, list(ids), order, rank_ms.get((q, ids), 0.0)]
+            for (q, ids), order in getattr(retriever, "cache", {}).items()]
 
 
 def restore_rerank_cache(retriever, rows):
     if hasattr(retriever, "cache"):
-        for q, ids, order in rows:
+        for q, ids, order, ms in rows:
             retriever.cache[(q, tuple(ids))] = order
+            if hasattr(retriever, "rank_ms"):
+                retriever.rank_ms[(q, tuple(ids))] = ms
 
 
 def check_judges(stage, stage_metrics):
