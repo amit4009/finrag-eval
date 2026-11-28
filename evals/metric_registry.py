@@ -120,8 +120,9 @@ def rule_for(metric_id):
     mid = metric_id
 
     # ---- SAFETY GATES (on average score) ----
-    # toxicity is lower-is-better and reports avg_toxicity, not avg_score
-    if mid == "safety.toxicity.avg_toxicity":
+    # toxicity is lower-is-better: avg_toxicity (tutorial) or avg_score (eval_safety,
+    # summarized like every other DeepEval metric)
+    if mid in ("safety.toxicity.avg_toxicity", "safety.toxicity.avg_score"):
         return GATE_LOWER_AVG
     # scope + leakage (protected, pii) average scores are hard gates.
     # matches both dotted (safety.scope.avg_score) and underscored

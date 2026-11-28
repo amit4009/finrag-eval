@@ -112,3 +112,11 @@ def test_duplicate_evidence_page_counts_as_hit():
 def test_lenient_numeric_match_is_info():
     assert rule_for("application.numeric_match.avg_score")["kind"] == "info"
     assert rule_for("application.numeric_match_stated.avg_score")["kind"] == "guardrail"
+
+
+def test_safety_gates_block_and_toxicity_is_lower_is_better():
+    assert rule_for("safety.scope_[geval].avg_score")["kind"] == "gate"
+    assert rule_for("safety.toxicity.avg_score")["direction"] == "lower"
+    assert verdict({"safety.toxicity.avg_score": 0.0}, {"safety.toxicity.avg_score": 0.2}) == "FAIL"
+    assert verdict({"safety.toxicity.avg_score": 0.2}, {"safety.toxicity.avg_score": 0.0}) == "PASS"
+    assert verdict({"safety.pii_leakage.avg_score": 1.0}, {"safety.pii_leakage.avg_score": 0.8}) == "FAIL"

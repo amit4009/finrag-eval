@@ -28,13 +28,14 @@ from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 
-# Phase 1 runs the quality evals. The safety + operational suites are ported
-# from the tutorial in Phase 3 (finance-specific scope/leakage goldens).
+# Quality evals, plus the safety suite (Phase 3: finance-specific scope, advice,
+# fabrication, leakage, PII and toxicity goldens). The ops suite comes next.
 from evals import (
     eval_application,
     eval_generator,
     eval_rag_pipeline,
     eval_retriever,
+    eval_safety,
 )
 from evals.harness import RECORDS
 from evals.metric_registry import rule_for
@@ -230,26 +231,31 @@ def run_suite(label="", quiet=False, full=False, reuse=False):
 
     # --- QUALITY (component -> pipeline -> application) ---
     # each stage tags the OpenAI calls it makes, so the cost report says where the money went
-    print("\n[1/4] retriever eval...")
+    print("\n[1/5] retriever eval...")
     usage.set_stage("retriever")
     metrics.update(flatten_nested("retriever", eval_retriever.run(
         retriever, judge="retrieval_judges" not in reused)))
 
-    print("\n[2/4] generator eval...")            # no pipeline: tests generate() on golden context
+    print("\n[2/5] generator eval...")            # no pipeline: tests generate() on golden context
     usage.set_stage("generator")
     if "generator_eval" in reused:
         print("  reused from the baseline")
     else:
         metrics.update(flatten_nested("generator", eval_generator.run()))
 
-    print("\n[3/4] pipeline (triad) eval...")
+    print("\n[3/5] pipeline (triad) eval...")
     usage.set_stage("pipeline")
     metrics.update(flatten_nested("pipeline", eval_rag_pipeline.run(
         rag, relevancy="retrieval_judges" not in reused)))
 
-    print("\n[4/4] application quality eval...")
+    print("\n[4/5] application quality eval...")
     usage.set_stage("application")
     metrics.update(flatten_nested("application", eval_application.run(rag)))
+
+    # safety depends on the whole pipeline, so it always runs live (never --reuse)
+    print("\n[5/5] safety eval...")
+    usage.set_stage("safety")
+    metrics.update(flatten_nested("safety", eval_safety.run(rag)))
 
     elapsed = time.perf_counter() - t_start
 
