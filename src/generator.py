@@ -34,7 +34,8 @@ from src.calculator import calculate
 
 ABSTAIN = "I don't have enough information in the provided filings to answer that."
 
-llm = ChatOpenAI(model=config.GENERATOR_MODEL, temperature=0, callbacks=[usage.counter("generator")])
+llm = ChatOpenAI(model=config.GENERATOR_MODEL, temperature=0, callbacks=[usage.counter("generator")],
+                 **({"reasoning_effort": config.GENERATOR_REASONING} if config.GENERATOR_REASONING else {}))
 
 USE_CALCULATOR = config.GENERATOR_TOOLS == "calculator"
 MAX_TOOL_ROUNDS = 20          # one calculation per round; a stuck model still has to answer

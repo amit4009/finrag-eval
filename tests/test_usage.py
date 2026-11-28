@@ -58,3 +58,9 @@ def test_judge_tokens_are_counted_per_metric():
 def test_unpriced_model_falls_back_to_deepevals_own_cost():
     usage.add("judge:X", "other-model", 10, 10, usd=0.25)
     assert usage.summary()["total_usd"] == 0.25
+
+
+def test_dated_snapshots_map_to_the_longest_matching_price():
+    assert usage._base_model("gpt-4.1-mini-2025-04-14") == "gpt-4.1-mini"
+    assert usage._base_model("gpt-4.1-2025-04-14") == "gpt-4.1"
+    assert usage._base_model("gpt-5.4-mini-2026-03-17") == "gpt-5.4-mini"

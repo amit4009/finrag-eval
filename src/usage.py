@@ -24,9 +24,14 @@ text-embedding-3-large prices they're well under a cent per run.
 
 from langchain_core.callbacks import BaseCallbackHandler
 
-# USD per 1M tokens: (input, cached input, output)
+# USD per 1M tokens: (input, cached input, output), OpenAI's standard tier
+# (2026-11). _base_model matches the longest prefix.
 PRICES = {
     "gpt-4o-mini": (0.15, 0.075, 0.60),
+    "gpt-4.1-mini": (0.40, 0.10, 1.60),
+    "gpt-4.1": (2.00, 0.50, 8.00),
+    "gpt-5.4-mini": (0.75, 0.075, 4.50),
+    "gpt-5.5": (5.00, 0.50, 30.00),
 }
 
 STAGE = "other"
@@ -107,7 +112,7 @@ def count_judge(result):
 
 def _base_model(name):
     """'gpt-4o-mini-2024-07-18' -> 'gpt-4o-mini' (dated snapshots share a price)."""
-    for model in PRICES:
+    for model in sorted(PRICES, key=len, reverse=True):   # gpt-4.1-mini before gpt-4.1
         if name.startswith(model):
             return model
     return name
