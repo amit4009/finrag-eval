@@ -7,7 +7,8 @@ Here gpt-4o-mini does the reranking: it reads tables the way the generator does.
 
 Per filtered search: take the 20 best pages by vector similarity, show the LLM
 each page's label and its first RERANK_EXCERPT_CHARS characters (statement title,
-year header and top rows), and ask for the 5 most useful, best first.
+year header and top rows), and ask for the 5 most useful, best first. None shows
+the whole page (E9: 23 of E7's 25 misses had a gold page longer than 2,000 chars).
 
 Trade-offs, measured in E7: one extra API call per question (cost, ~2-4 s of
 latency), and retrieval stops being exactly repeatable -- an LLM can rank

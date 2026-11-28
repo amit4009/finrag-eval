@@ -39,7 +39,7 @@ RRF_K = 60                    # E2: reciprocal rank fusion constant (the standar
 RERANK_FETCH_K = 20           # E3: filtered vector candidates the cross-encoder re-scores
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 RERANK_MODEL = "gpt-4o-mini"   # E7: LLM reranker (reranks RERANK_FETCH_K candidates)
-RERANK_EXCERPT_CHARS = 2000   # E7: how much of each candidate page the reranker sees
+RERANK_EXCERPT_CHARS = None   # how much of each candidate page the reranker sees: 2000 (E7) | None (E9: whole page)
 
 # generation + judging (one judge model everywhere, unlike the tutorial)
 GENERATOR_MODEL = "gpt-4o-mini"
