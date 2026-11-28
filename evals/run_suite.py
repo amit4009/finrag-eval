@@ -31,15 +31,17 @@ from datetime import UTC, datetime
 from dotenv import load_dotenv
 
 # Quality evals, plus the safety suite (Phase 3: finance-specific scope, advice,
-# fabrication, leakage, PII and toxicity goldens). The ops suite comes next.
+# fabrication, leakage, PII and toxicity goldens), and ops numbers computed from
+# the run itself (latency, serving cost, reliability).
 from evals import (
     eval_application,
     eval_generator,
+    eval_ops,
     eval_rag_pipeline,
     eval_retriever,
     eval_safety,
 )
-from evals.harness import RECORDS
+from evals.harness import RECORDS, load_phase_goldens
 from evals.metric_registry import rule_for
 from src import config, usage
 from src.rag_pipeline import RagPipeline
@@ -313,13 +315,14 @@ def run_suite(label="", quiet=False, full=False, reuse=False, checkpoint=None, r
     # The retriever eval measures the SAME retriever the pipeline uses, not a copy.
     retriever = rag.retriever
 
-    metrics, done, prior_seconds = {}, [], 0.0
+    metrics, done, prior_seconds, prior_rerank_failures = {}, [], 0.0, 0
     if state:
         metrics, done, prior_seconds = state["metrics"], state["done"], state["seconds"]
         RECORDS[:] = state["records"]
         usage.restore(state["usage"])
         rag.answers.update(state["answers"])
         restore_rerank_cache(retriever, state["rerank_cache"])
+        prior_rerank_failures = state["rerank_failures"]
     resumed = list(done)
 
     # --- QUALITY (component -> pipeline -> application), then SAFETY ---
@@ -358,6 +361,7 @@ def run_suite(label="", quiet=False, full=False, reuse=False, checkpoint=None, r
                 "seconds": prior_seconds + time.perf_counter() - t_start,
                 "records": RECORDS, "usage": usage.state(), "answers": rag.answers,
                 "rerank_cache": rerank_cache(retriever),
+                "rerank_failures": prior_rerank_failures + getattr(retriever, "failures", 0),
             })
 
     elapsed = prior_seconds + time.perf_counter() - t_start
@@ -367,6 +371,15 @@ def run_suite(label="", quiet=False, full=False, reuse=False, checkpoint=None, r
     judge_errors = int(sum(v for mid, v in metrics.items() if mid.endswith(".n_errors")))
     if judge_errors:
         print(f"\nWARNING: {judge_errors} judge call(s) failed and were left out of the averages")
+
+    # --- OPS: latency, cost, reliability, from what this run already did (no API calls) ---
+    judge_calls = sum(r["calls"] for r in usage.summary()["rows"] if r["role"].startswith("judge:"))
+    ops = eval_ops.run(
+        rag.answers, [g["question"] for g in load_phase_goldens()],
+        rerank_failures=prior_rerank_failures + getattr(retriever, "failures", 0),
+        judge_errors=judge_errors, judge_calls=judge_calls)
+    eval_ops.print_report(ops)
+    metrics.update(prefix_flat("ops", ops))
 
     # carried-over values join AFTER the error count: their errors were the baseline's
     for group in reused.values():

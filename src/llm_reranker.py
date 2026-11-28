@@ -51,6 +51,7 @@ class LLMRerankRetriever(FilteredRetriever):
         llm = ChatOpenAI(model=config.RERANK_MODEL, temperature=0, callbacks=[usage.counter("reranker")])
         self.chain = PROMPT | llm.with_structured_output(Ranking)
         self.cache = {}            # (query, candidate ids) -> ranked ids, for this run
+        self.failures = 0          # rerank calls that fell back to vector order (ops suite)
 
     @traceable(run_type="retriever", name="LLMRerankRetriever")
     def search(self, query, where):
@@ -76,6 +77,7 @@ class LLMRerankRetriever(FilteredRetriever):
                                         "top_k": self.top_k}).ranking
         except Exception as e:  # noqa: BLE001 -- a failed rerank must not fail retrieval
             print(f"  rerank failed ({type(e).__name__}); keeping vector order")
+            self.failures += 1
             picked = []
         # 1-based -> 0-based, drop invalid / repeated numbers, then fill up in vector order
         order = []
