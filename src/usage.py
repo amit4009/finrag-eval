@@ -43,6 +43,18 @@ def reset():
     set_stage("other")
 
 
+def state():
+    """TOTALS as JSON-able rows, for a run_suite checkpoint."""
+    return [[stage, role, model, dict(t)] for (stage, role, model), t in TOTALS.items()]
+
+
+def restore(rows):
+    """Put checkpointed TOTALS back (replaces what's there)."""
+    TOTALS.clear()
+    for stage, role, model, t in rows:
+        TOTALS[(stage, role, model)] = dict(t)
+
+
 def price(model, input_tokens, output_tokens, cached_tokens=0):
     """Dollar cost of one call, or None for a model missing from PRICES."""
     rates = PRICES.get(model)

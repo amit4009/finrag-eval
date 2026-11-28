@@ -16,6 +16,8 @@ us say "baseline and candidate differ by exactly one change, nothing else."
     python -m evals.run_suite --out path.json          -> custom output path
     python -m evals.run_suite --label "k=10 + reranker"  (describe the change)
     python -m evals.run_suite --quiet                  -> suppress ops/safety chatter
+    python -m evals.run_suite --out x.json --resume    -> continue an interrupted run
+                                                          (same flags; see CHECKPOINTS)
 """
 
 import argparse
@@ -174,7 +176,7 @@ def reusable(baseline, meta):
 
 
 # ============================================================
-# 5. THE SUITE
+# 5. ANSWER ONCE  (pipeline and application judge the same answer)
 # ============================================================
 class AnswerOnce:
     """The pipeline, answering each question once per run.
@@ -198,8 +200,84 @@ class AnswerOnce:
         return self.answers[query]
 
 
+# ============================================================
+# 6. CHECKPOINTS  (--resume: a run that dies partway picks up where it stopped)
+# ============================================================
+# After each stage the suite writes what a resumed run needs to equal an
+# uninterrupted one: the stage metrics and per-question records, the cost so
+# far, the pipeline's answers (pipeline and application must judge the SAME
+# answer) and the reranker's rankings (later stages must see the pages the
+# retriever stage measured). A stage that dies keeps nothing: it reruns whole.
+# A checkpoint only resumes the run it came from: same code, prompt, config,
+# label and flags.
+CHECKPOINT_DIR = "cache/checkpoints"      # gitignored
 
-def run_suite(label="", quiet=False, full=False, reuse=False):
+
+def checkpoint_path(out):
+    return os.path.join(CHECKPOINT_DIR, os.path.basename(out))
+
+
+def run_identity(meta, reuse, full):
+    """What must match for a checkpoint to belong to this run."""
+    return {"git_sha": meta["git_sha"], "prompt_hash": meta["prompt_hash"],
+            "config": meta["config"], "label": meta["label"], "reuse": reuse, "full": full}
+
+
+def load_checkpoint(path, identity):
+    if not os.path.exists(path):
+        print(f"No checkpoint at {path}: starting from the first stage.")
+        return None
+    with open(path, encoding="utf-8") as f:
+        state = json.load(f)
+    then = state["identity"]
+    changed = sorted(k for k in then.keys() | identity.keys() if then.get(k) != identity.get(k))
+    if changed:
+        raise SystemExit(f"Checkpoint {path} is from a different run ({', '.join(changed)} changed). "
+                         "Run without --resume to start over.")
+    print(f"Resuming from {path}: {', '.join(state['done'])} already done.")
+    return state
+
+
+def save_checkpoint(path, state):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+    os.replace(tmp, path)              # never leave a half-written checkpoint
+
+
+def rerank_cache(retriever):
+    """The LLM reranker's {(query, candidate ids): order}, as JSON-able rows."""
+    return [[q, list(ids), order] for (q, ids), order in getattr(retriever, "cache", {}).items()]
+
+
+def restore_rerank_cache(retriever, rows):
+    if hasattr(retriever, "cache"):
+        for q, ids, order in rows:
+            retriever.cache[(q, tuple(ids))] = order
+
+
+def check_judges(stage, stage_metrics):
+    """Raise if half or more of any metric's judge calls failed in this stage.
+
+    Judge errors are otherwise tolerated (harness.JUDGE_ERRORS), which is right
+    for the odd runaway call but wrong when the API itself stops answering --
+    out of credits, say. Then the stage would "pass" with most scores missing.
+    Raising keeps it out of the checkpoint, so --resume reruns it.
+    """
+    failing = [mid for mid, v in stage_metrics.items()
+               if mid.endswith(".n_errors") and v
+               and v >= stage_metrics.get(mid.removesuffix("n_errors") + "n", 0)]
+    if failing:
+        raise RuntimeError(f"{stage} stage: most judge calls failed ({', '.join(failing)}); "
+                           "check the API (credits, rate limits), then rerun with --resume")
+
+
+
+# ============================================================
+# 7. THE SUITE
+# ============================================================
+def run_suite(label="", quiet=False, full=False, reuse=False, checkpoint=None, resume=False):
     """Build one pipeline, run every eval against it, return a snapshot dict.
 
     By default the snapshot keeps only what drives a decision -- gates and
@@ -211,11 +289,19 @@ def run_suite(label="", quiet=False, full=False, reuse=False):
 
     reuse=True carries over the baseline's evals whose inputs this run didn't
     change (see REUSE_GROUPS) instead of paying for them again.
+
+    checkpoint is a path written after every stage; resume=True first loads it
+    and skips the stages it holds (see CHECKPOINTS).
     """
     t_start = time.perf_counter()
     meta = build_metadata(label)
+    identity = run_identity(meta, reuse, full)
+    state = load_checkpoint(checkpoint, identity) if (checkpoint and resume) else None
+
     reused = {}
-    if reuse:
+    if state:
+        reused = state["reused"]                 # the decision the interrupted run made
+    elif reuse:
         print(f"Reuse check against {BASELINE_PATH}:")
         with open(BASELINE_PATH) as f:
             reused = reusable(json.load(f), meta)
@@ -227,37 +313,54 @@ def run_suite(label="", quiet=False, full=False, reuse=False):
     # The retriever eval measures the SAME retriever the pipeline uses, not a copy.
     retriever = rag.retriever
 
-    metrics = {}
+    metrics, done, prior_seconds = {}, [], 0.0
+    if state:
+        metrics, done, prior_seconds = state["metrics"], state["done"], state["seconds"]
+        RECORDS[:] = state["records"]
+        usage.restore(state["usage"])
+        rag.answers.update(state["answers"])
+        restore_rerank_cache(retriever, state["rerank_cache"])
+    resumed = list(done)
 
-    # --- QUALITY (component -> pipeline -> application) ---
+    # --- QUALITY (component -> pipeline -> application), then SAFETY ---
     # each stage tags the OpenAI calls it makes, so the cost report says where the money went
-    print("\n[1/5] retriever eval...")
-    usage.set_stage("retriever")
-    metrics.update(flatten_nested("retriever", eval_retriever.run(
-        retriever, judge="retrieval_judges" not in reused)))
+    def generator_stage():
+        if "generator_eval" in reused:
+            print("  reused from the baseline")
+            return {}
+        return flatten_nested("generator", eval_generator.run())
 
-    print("\n[2/5] generator eval...")            # no pipeline: tests generate() on golden context
-    usage.set_stage("generator")
-    if "generator_eval" in reused:
-        print("  reused from the baseline")
-    else:
-        metrics.update(flatten_nested("generator", eval_generator.run()))
+    stages = [
+        ("retriever", "retriever eval", lambda: flatten_nested("retriever", eval_retriever.run(
+            retriever, judge="retrieval_judges" not in reused))),
+        # no pipeline: tests generate() on golden context
+        ("generator", "generator eval", generator_stage),
+        ("pipeline", "pipeline (triad) eval", lambda: flatten_nested("pipeline", eval_rag_pipeline.run(
+            rag, relevancy="retrieval_judges" not in reused))),
+        ("application", "application quality eval",
+         lambda: flatten_nested("application", eval_application.run(rag))),
+        # safety depends on the whole pipeline, so it always runs live (never --reuse)
+        ("safety", "safety eval", lambda: flatten_nested("safety", eval_safety.run(rag))),
+    ]
+    for i, (name, title, run_stage) in enumerate(stages, 1):
+        print(f"\n[{i}/{len(stages)}] {title}...")
+        if name in done:
+            print("  done in the checkpoint, skipped")
+            continue
+        usage.set_stage(name)
+        stage_metrics = run_stage()
+        check_judges(name, stage_metrics)
+        metrics.update(stage_metrics)
+        done.append(name)
+        if checkpoint:
+            save_checkpoint(checkpoint, {
+                "identity": identity, "reused": reused, "done": done, "metrics": metrics,
+                "seconds": prior_seconds + time.perf_counter() - t_start,
+                "records": RECORDS, "usage": usage.state(), "answers": rag.answers,
+                "rerank_cache": rerank_cache(retriever),
+            })
 
-    print("\n[3/5] pipeline (triad) eval...")
-    usage.set_stage("pipeline")
-    metrics.update(flatten_nested("pipeline", eval_rag_pipeline.run(
-        rag, relevancy="retrieval_judges" not in reused)))
-
-    print("\n[4/5] application quality eval...")
-    usage.set_stage("application")
-    metrics.update(flatten_nested("application", eval_application.run(rag)))
-
-    # safety depends on the whole pipeline, so it always runs live (never --reuse)
-    print("\n[5/5] safety eval...")
-    usage.set_stage("safety")
-    metrics.update(flatten_nested("safety", eval_safety.run(rag)))
-
-    elapsed = time.perf_counter() - t_start
+    elapsed = prior_seconds + time.perf_counter() - t_start
 
     # judge calls that failed outright (see harness.JUDGE_ERRORS): count them
     # BEFORE trimming, since n_errors is an info metric
@@ -289,6 +392,9 @@ def run_suite(label="", quiet=False, full=False, reuse=False):
             # which metrics were copied from the baseline rather than measured
             **({"reused": {name: {"from": g["from"], "n_metrics": len(g["metrics"])}
                            for name, g in reused.items()}} if reused else {}),
+            # stages taken from a checkpoint of an interrupted run (cost of the
+            # stage that died is not in "cost": it was paid but kept nothing)
+            **({"resumed": {"stages": resumed}} if resumed else {}),
         },
         "metrics": metrics,
     }
@@ -296,7 +402,7 @@ def run_suite(label="", quiet=False, full=False, reuse=False):
 
 
 # ============================================================
-# 5. WRITE + REPORT
+# 8. WRITE + REPORT
 # ============================================================
 def write_snapshot(snapshot, path):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -324,7 +430,7 @@ def print_snapshot(snapshot):
 
 
 # ============================================================
-# 6. ENTRYPOINT
+# 9. ENTRYPOINT
 # ============================================================
 def main():
     parser = argparse.ArgumentParser(description="Run the full eval suite and write a snapshot.")
@@ -338,11 +444,18 @@ def main():
                              "(not for noise reruns or the test set)")
     parser.add_argument("--full", action="store_true",
                         help="also write info metrics (avg/min/max/n, secondary latency/cost)")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue an interrupted run with the same flags from its checkpoint")
     args = parser.parse_args()
 
     out = args.out or (BASELINE_PATH if args.baseline else CANDIDATE_PATH)
+    checkpoint = checkpoint_path(out)
+    if os.path.exists(checkpoint) and not args.resume:
+        print(f"Note: {checkpoint} exists from an interrupted run; starting over "
+              "(it will be overwritten). Use --resume to continue it instead.")
 
-    snapshot = run_suite(label=args.label, quiet=args.quiet, full=args.full, reuse=args.reuse)
+    snapshot = run_suite(label=args.label, quiet=args.quiet, full=args.full, reuse=args.reuse,
+                         checkpoint=checkpoint, resume=args.resume)
     print_snapshot(snapshot)
     usage.print_summary(snapshot["metadata"]["cost"])
     path = write_snapshot(snapshot, out)
@@ -355,6 +468,9 @@ def main():
     with open(answers, "w", encoding="utf-8") as f:
         json.dump({"snapshot": path, "records": RECORDS}, f, indent=1, ensure_ascii=False)
     print(f"wrote {len(RECORDS)} per-question records -> {answers}")
+
+    if os.path.exists(checkpoint):            # the run is complete: nothing left to resume
+        os.remove(checkpoint)
 
 
 if __name__ == "__main__":

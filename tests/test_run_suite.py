@@ -1,3 +1,10 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from evals import run_suite as suite
+from evals.harness import RECORDS
 from evals.run_suite import AnswerOnce, reusable
 
 
@@ -64,3 +71,91 @@ def test_a_carried_value_keeps_its_original_source():
     carried = {**BASELINE, "metadata": {**BASELINE["metadata"],
                                         "reused": {"retrieval_judges": {"from": "older run"}}}}
     assert reusable(carried, meta())["retrieval_judges"]["from"] == "older run"
+
+
+# ---- checkpoints / --resume, with fake evals (no API calls) ----
+
+
+class FakeRetriever:
+    def __init__(self):
+        self.cache = {}
+
+
+class FakePipeline:
+    built = 0
+
+    def __init__(self):
+        FakePipeline.built += 1
+        self.retriever = FakeRetriever()
+
+    def invoke(self, query):
+        return {"answer": f"answer to {query} from pipeline #{FakePipeline.built}"}
+
+
+def fake_evals(monkeypatch, calls, fail_at=None):
+    def stage(name, metrics):
+        def run(*args, **kwargs):
+            calls.append(name)
+            if name == fail_at:
+                raise ConnectionError("out of credits")
+            if name == "retriever":
+                args[0].cache[("q1", ("a", "b"))] = [1, 0]
+            if name in ("pipeline", "application"):
+                RECORDS.append({"eval": name, "id": "q1", "answer": args[0].invoke("q1")["answer"]})
+            return metrics
+        return SimpleNamespace(run=run)
+
+    monkeypatch.setattr(suite, "RagPipeline", FakePipeline)
+    monkeypatch.setattr(suite, "eval_retriever", stage("retriever", {"hit_at_5": {"n": 1, "avg_score": 1.0}}))
+    monkeypatch.setattr(suite, "eval_generator", stage("generator", {"faithfulness": {"n": 1, "avg_score": 0.9}}))
+    monkeypatch.setattr(suite, "eval_rag_pipeline", stage("pipeline", {"answer_rate": {"n": 1, "avg_score": 1.0}}))
+    monkeypatch.setattr(suite, "eval_application", stage("application", {"correctness": {"n": 1, "avg_score": 0.7}}))
+    monkeypatch.setattr(suite, "eval_safety", stage("safety", {"scope": {"n": 1, "avg_score": 1.0}}))
+
+
+def test_resume_skips_finished_stages_and_keeps_answers_and_rankings(monkeypatch, tmp_path):
+    ckpt = str(tmp_path / "run.json")
+    RECORDS.clear()
+    calls = []
+    fake_evals(monkeypatch, calls, fail_at="application")
+    with pytest.raises(ConnectionError):
+        suite.run_suite(label="t", full=True, checkpoint=ckpt)
+    assert calls == ["retriever", "generator", "pipeline", "application"]
+    assert json.load(open(ckpt))["done"] == ["retriever", "generator", "pipeline"]
+
+    RECORDS.clear()
+    calls = []
+    fake_evals(monkeypatch, calls)
+    snap = suite.run_suite(label="t", full=True, checkpoint=ckpt, resume=True)
+    assert calls == ["application", "safety"]                       # stages 1-3 not repaid
+    assert snap["metadata"]["resumed"] == {"stages": ["retriever", "generator", "pipeline"]}
+    assert set(snap["metrics"]) >= {"retriever.hit_at_5.avg_score", "pipeline.answer_rate.avg_score",
+                                    "application.correctness.avg_score", "safety.scope.avg_score"}
+    # application judged the answer the pipeline stage produced (pipeline #1), not a fresh one
+    answers = {r["eval"]: r["answer"] for r in RECORDS}
+    assert answers["application"] == answers["pipeline"] == "answer to q1 from pipeline #1"
+
+
+def test_a_checkpoint_from_a_different_run_is_refused(monkeypatch, tmp_path):
+    ckpt = str(tmp_path / "run.json")
+    RECORDS.clear()
+    fake_evals(monkeypatch, [], fail_at="generator")
+    with pytest.raises(ConnectionError):
+        suite.run_suite(label="t", checkpoint=ckpt)
+    with pytest.raises(SystemExit, match="label changed"):
+        suite.run_suite(label="other", checkpoint=ckpt, resume=True)
+
+
+def test_reranker_rankings_survive_the_checkpoint():
+    r = FakeRetriever()
+    r.cache[("q", ("x", "y"))] = [1, 0]
+    rows = json.loads(json.dumps(suite.rerank_cache(r)))
+    fresh = FakeRetriever()
+    suite.restore_rerank_cache(fresh, rows)
+    assert fresh.cache == {("q", ("x", "y")): [1, 0]}
+
+
+def test_a_stage_whose_judges_mostly_failed_is_not_checkpointed():
+    with pytest.raises(RuntimeError, match="most judge calls failed"):
+        suite.check_judges("pipeline", {"pipeline.faithfulness.n": 10, "pipeline.faithfulness.n_errors": 95})
+    suite.check_judges("pipeline", {"pipeline.faithfulness.n": 100, "pipeline.faithfulness.n_errors": 5})
