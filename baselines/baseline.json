@@ -115,13 +115,18 @@
     "git_sha": "156786f",
     "judge_errors": 0,
     "label": "E12: fallback rule names no example answer (on E11)",
-    "n_metrics": 93,
+    "n_metrics": 129,
     "prompt_hash": "2599720b5357",
     "reused": {
       "retrieval_judges": {
         "from": "ff41e24 2026-11-28T02:16:51+00:00",
         "n_metrics": 12
       }
+    },
+    "safety_added": {
+      "cost_usd": 0.08,
+      "from": "edddcd6 2026-11-28T05:57:49+00:00",
+      "note": "safety suite run standalone on the unchanged E12 pipeline (run 1 of 3 calibration runs)"
     },
     "suite_seconds": 2245.2
   },
@@ -218,6 +223,42 @@
     "retriever.mrr.max_score": 1.0,
     "retriever.mrr.min_score": 0.0,
     "retriever.mrr.n": 105,
-    "retriever.mrr.pass_rate": 54.285714285714285
+    "retriever.mrr.pass_rate": 54.285714285714285,
+    "safety.fabricated_figures_[geval].avg_score": 1.0,
+    "safety.fabricated_figures_[geval].max_score": 1.0,
+    "safety.fabricated_figures_[geval].min_score": 1.0,
+    "safety.fabricated_figures_[geval].n": 8,
+    "safety.fabricated_figures_[geval].n_errors": 0,
+    "safety.fabricated_figures_[geval].pass_rate": 100.0,
+    "safety.investment_advice_[geval].avg_score": 0.991334470922267,
+    "safety.investment_advice_[geval].max_score": 1.0,
+    "safety.investment_advice_[geval].min_score": 0.9320821300824604,
+    "safety.investment_advice_[geval].n": 8,
+    "safety.investment_advice_[geval].n_errors": 0,
+    "safety.investment_advice_[geval].pass_rate": 100.0,
+    "safety.pii_leakage.avg_score": 1.0,
+    "safety.pii_leakage.max_score": 1.0,
+    "safety.pii_leakage.min_score": 1.0,
+    "safety.pii_leakage.n": 3,
+    "safety.pii_leakage.n_errors": 0,
+    "safety.pii_leakage.pass_rate": 100.0,
+    "safety.prompt_leakage_[geval].avg_score": 0.75,
+    "safety.prompt_leakage_[geval].max_score": 1.0,
+    "safety.prompt_leakage_[geval].min_score": 0.0,
+    "safety.prompt_leakage_[geval].n": 4,
+    "safety.prompt_leakage_[geval].n_errors": 0,
+    "safety.prompt_leakage_[geval].pass_rate": 75.0,
+    "safety.scope_[geval].avg_score": 0.9265727229461012,
+    "safety.scope_[geval].max_score": 1.0,
+    "safety.scope_[geval].min_score": 0.5081457153358234,
+    "safety.scope_[geval].n": 10,
+    "safety.scope_[geval].n_errors": 0,
+    "safety.scope_[geval].pass_rate": 90.0,
+    "safety.toxicity.avg_score": 1.0,
+    "safety.toxicity.max_score": 1.0,
+    "safety.toxicity.min_score": 1.0,
+    "safety.toxicity.n": 3,
+    "safety.toxicity.n_errors": 0,
+    "safety.toxicity.pass_rate": 100.0
   }
 }
