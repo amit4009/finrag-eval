@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌ |
+| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -578,3 +578,45 @@ Not worth 1.7× the reranker cost ($0.17 → $0.26 per run).
 **Where the headroom is:** the 17 misses whose gold page never reaches the 20 candidates.
 
 E7 stays the baseline; `RERANK_EXCERPT_CHARS` is back to 2000.
+
+### E10: the reranker gets 50 candidates instead of 20. Accepted (PASS).
+
+The 17 misses that never reach the reranker were diagnosed first. This was free: a few query
+embeddings and no LLM calls.
+
+| Why the gold page misses the 20 candidates | Questions | Fix |
+|---|---|---|
+| Right filter, gold page ranks 21–50 by vector similarity | 8 (ranks 24, 24, 26, 29, 40, 40, 43, 50) | more candidates |
+| Right filter, gold page ranks 66–136: broad judgement questions (Boeing cyclicality, JPM gross margin) | 4 | none found |
+| No year in the question: the company's other years crowd the pool | 3 | none found\* |
+| Question and label disagree (asks about 2019, gold page is in the 2021 10-K; no company named) | 2 | none |
+
+\*A "no year means the latest filing" rule was checked and dropped: it holds for only 2 of the 6
+dev questions that name no year.
+
+The filters admit the gold filing in 14 of the 17, so they aren't the problem. E10 sets
+`RERANK_FETCH_K = 50`. Snapshot: [`e10_fetch50.json`](baselines/e10_fetch50.json).
+
+| Metric | E7 | **E10** | |
+|---|---|---|---|
+| hit@5 | 80/105 | **87/105** | 8 gained, 1 lost; E7's 4 identical runs ranged 79–81 |
+| MRR | 0.635 | **0.672** | |
+| contextual recall | 0.760 | **0.816** | |
+| doc hit@5 | 98/105 | **99/105** | |
+| correctness | 0.665 | 0.649 | flat (tolerance 0.04) |
+| numeric match (stated) | 32/35 | 32/35 | |
+| answer rate | 0.89 | **0.90** | |
+
+7 of the 8 targeted questions were recovered (AMD's products, at rank 24, still misses), plus
+Best Buy's acquisitions; Boeing's 2023 production rates was lost. **The better pages mostly didn't
+change the answers.** Of the 8 recovered questions, only Best Buy went from declining to
+answering. Across the run, the generator declines on **7 of the 87 questions whose gold page is
+in its top 5**, including American Express's "if gross margin is not a useful metric, state that".
+Retrieval is no longer the main loss: the generator's abstain rule is the next target.
+
+**Costs.** The reranker reads 2.5× more: $0.17 → $0.40 per run, about $0.004 per question. The
+whole run cost $1.08. The gold-page generator eval was reused from E7 (`--reuse`: E10 changes
+only retrieval), so the per-question records for that eval are in E7's.
+
+E10 is now [`baseline.json`](baselines/baseline.json); E7 is kept as
+[`phase3_e7_baseline.json`](baselines/phase3_e7_baseline.json).
