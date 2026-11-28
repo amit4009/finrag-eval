@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅ |
+| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -662,3 +662,29 @@ $0.88.
 
 E11 is now [`baseline.json`](baselines/baseline.json); E10 is kept as
 [`phase3_e10_baseline.json`](baselines/phase3_e10_baseline.json).
+
+### E12: the fallback rule names no example answer. Accepted (PASS).
+
+E11's rule gave "state 0" as an example of a question's own fallback, and the model copied it
+into yes/no answers. E12 drops the example. The rule now applies only if *this* question says what
+to answer when an item isn't reported or a metric doesn't apply. Snapshot:
+[`e12_fallback_wording.json`](baselines/e12_fallback_wording.json).
+
+| Metric | E11 | **E12** | |
+|---|---|---|---|
+| correctness | 0.668 | **0.685** | |
+| answer relevancy (pipeline) | 0.892 | **0.919** | |
+| numeric match (stated), generator on gold pages | 30/35 | **31/35** | |
+| numeric match (stated), pipeline | 31/35 | 31/35 | one lost (a sign error, −2.0% against 1.9%), one regained |
+| answer rate | 0.962 | 0.952 | |
+| faithfulness (answered questions) | 0.836 | 0.828 | flat |
+
+The leak is gone. Only AES's restructuring question, which asks for 0, now ends "Final answer: 0".
+Pfizer's spin-off now declines instead of answering a wrong "0". PepsiCo's legal battles now
+answers in words, but says "yes" where the gold answer is "no". The same 4 questions are still
+declined: American Express and JPM gross margin, Ulta debt securities, AMCOR restructuring
+liability. Those are individual misses, not a pattern another prompt rule would fix, so the
+experiment series stops here. The run cost $0.88; the retrieval judges were reused from E10.
+
+E12 is now [`baseline.json`](baselines/baseline.json); E11 is kept as
+[`phase3_e11_baseline.json`](baselines/phase3_e11_baseline.json).
