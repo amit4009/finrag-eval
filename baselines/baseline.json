@@ -115,7 +115,11 @@
     "git_sha": "156786f",
     "judge_errors": 0,
     "label": "E12: fallback rule names no example answer (on E11)",
-    "n_metrics": 129,
+    "n_metrics": 136,
+    "ops_added": {
+      "from": "0276be1 2026-11-28T08:02:28+00:00",
+      "note": "ops cost + reliability from the E12 reference run (same config and prompt); latency left out: that run's retrieval timing skipped cached rerank calls (fixed after it)"
+    },
     "prompt_hash": "2599720b5357",
     "reused": {
       "retrieval_judges": {
@@ -169,6 +173,13 @@
     "generator.numeric_match_stated.min_score": 0.0,
     "generator.numeric_match_stated.n": 35,
     "generator.numeric_match_stated.pass_rate": 88.57142857142857,
+    "ops.cost.cost_per_query_usd": 0.00449932340425532,
+    "ops.cost.monthly_usd_at_1000_per_day": 134.97970212765958,
+    "ops.cost.n_queries": 141,
+    "ops.cost.serving_usd": 0.6344046000000001,
+    "ops.reliability.error_rate": 0.0,
+    "ops.reliability.judge_error_rate": 0.303951367781155,
+    "ops.reliability.rerank_failures": 0,
     "pipeline.answer_rate.avg_score": 0.9523809523809523,
     "pipeline.answer_rate.max_score": 1.0,
     "pipeline.answer_rate.min_score": 0.0,
