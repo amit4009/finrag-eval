@@ -159,3 +159,12 @@ def test_a_stage_whose_judges_mostly_failed_is_not_checkpointed():
     with pytest.raises(RuntimeError, match="most judge calls failed"):
         suite.check_judges("pipeline", {"pipeline.faithfulness.n": 10, "pipeline.faithfulness.n_errors": 95})
     suite.check_judges("pipeline", {"pipeline.faithfulness.n": 100, "pipeline.faithfulness.n_errors": 5})
+
+
+def test_a_generator_reasoning_setting_does_not_block_retrieval_reuse():
+    base = {"metadata": {"git_sha": "abc", "created_at": "t", "prompt_hash": "p",
+                         "config": {"retriever": "llm_rerank", "generator_model": "gpt-4o-mini"}},
+            "metrics": {"retriever.contextual_recall.avg_score": 0.8}}
+    meta = {"prompt_hash": "p", "config": {"retriever": "llm_rerank", "generator_model": "gpt-5.4-mini",
+                                           "generator_reasoning": "none"}}
+    assert "retrieval_judges" in reusable(base, meta)

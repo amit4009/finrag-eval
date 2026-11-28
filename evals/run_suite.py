@@ -134,7 +134,7 @@ def build_metadata(label):
 # config, not code -- which is why every experiment lands its code behind a
 # config switch first ("E8 code: ... (generator tools still none)").
 # Noise reruns and the final test-set run must NOT use --reuse.
-GENERATOR_KEYS = ("generator_model", "generator_tools")
+GENERATOR_KEYS = ("generator_model", "generator_reasoning", "generator_tools")
 
 
 def _retrieval_inputs(meta):
