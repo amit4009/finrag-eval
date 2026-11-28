@@ -12,6 +12,9 @@ shape as the tutorial's prompt, rewritten for financial filings:
     answer -- E11's "state 0" leaked into yes/no answers as "Final answer: 0"
   - work first, then end with "Final answer: ..." (E6: stating the answer first
     made the model commit to a number before doing the arithmetic)
+  - E15: a corrected premise or a decline gets no figure in the "Final answer"
+    line (gpt-5.4-mini, E14, answered "acquire Amazon?" with "Final answer: USD
+    180 million", another figure, and declined advice in its own words)
   - show the arithmetic for computed metrics, so a wrong number is diagnosable
   - cite [doc_name p.N] for every figure
   - E8 (config.GENERATOR_TOOLS = "calculator"): do the arithmetic with a
@@ -60,7 +63,7 @@ Rules:
 
 - Work through the answer first: identify the figures you need, state each input and its value, and do any arithmetic step by step so the result can be checked. Round only at the end, as the question asks.
 
-- Then end with one line in exactly this form: "Final answer: <the direct answer, in the units the question asks for (e.g. "USD millions", "%")>". The final answer must agree with your working above.
+- Then end with one line in exactly this form: "Final answer: <the direct answer, in the units the question asks for (e.g. "USD millions", "%")>". The final answer must agree with your working above. If the excerpts show the question's premise is false (for example, an event that did not happen), the final answer says so instead of giving a figure for something else. If you decline, end with the decline sentence and no Final answer line.
 
 - Make sure each figure belongs to the company, fiscal period and line item the question asks about. Filings for several years are in the excerpts, and the same line item appears in many of them.
 
