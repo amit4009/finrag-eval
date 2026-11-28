@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌ |
+| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -548,3 +548,33 @@ same time:
 - `--reuse` copies the baseline's two retrieval judges, since E8 left retrieval unchanged
 
 E7 stays the baseline; `GENERATOR_TOOLS` is back to `"none"`.
+
+### E9: the reranker reads whole pages. Rejected (REVIEW).
+
+E7's reranker sees each candidate's first 2,000 characters. Two free checks before the run:
+- **23 of E7's 25 retrieval misses** have a gold page longer than that (median 3,389 characters,
+  against 2,218 on hits). The reranker couldn't see the part of the page with the answer.
+- **Only 8 of the 25** have the gold page among the 20 candidates at all. That caps what any
+  reranker change can win. The other 17 are lost earlier, in vector search or the filters.
+
+E9 sets `RERANK_EXCERPT_CHARS = None`, the whole page. The reranker's input grows 1.7×.
+Snapshot: [`e9_full_page_rerank.json`](baselines/e9_full_page_rerank.json).
+
+| Metric | E7 | E9 | |
+|---|---|---|---|
+| hit@5 | 80/105 | 82/105 | 5 gained, 3 lost |
+| doc hit@5 | 98/105 | 97/105 | regressed (exact tolerance): AMCOR's restructuring question |
+| MRR | 0.635 | 0.626 | flat |
+| correctness | 0.665 | 0.664 | flat |
+| numeric match (stated) | 32/35 | 30/35 | inside E7's own 30–32 across 4 runs |
+| answer rate | 0.89 | 0.91 | |
+
+Whole pages do help the reranker: it recovered 5 of the 8 reachable misses (AMD, Best Buy,
+PepsiCo, Verizon and one other). But 3 other questions lost their hit, so the net is +2. That's
+barely above the best of E7's four identical runs (81), and correctness didn't move. The two
+numeric losses got different pages and landed close: 2.7% against 2.8%, and −3.58 days against −3.7.
+Not worth 1.7× the reranker cost ($0.17 → $0.26 per run).
+
+**Where the headroom is:** the 17 misses whose gold page never reaches the 20 candidates.
+
+E7 stays the baseline; `RERANK_EXCERPT_CHARS` is back to 2000.
