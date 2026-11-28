@@ -43,8 +43,9 @@ RERANK_EXCERPT_CHARS = 2000   # how much of each candidate page the reranker see
 
 # generation + judging (one judge model everywhere, unlike the tutorial)
 # model comparison: FINRAG_GENERATOR_MODEL swaps the generator alone; the reranker
-# and judge stay gpt-4o-mini, so retrieval and scoring are the same for every model
-GENERATOR_MODEL = os.getenv("FINRAG_GENERATOR_MODEL", "gpt-4o-mini")
+# and judge stay gpt-4o-mini, so retrieval and scoring are the same for every model.
+# E15 accepted gpt-5.4-mini (correctness 0.685 -> 0.757 over gpt-4o-mini, +68% cost)
+GENERATOR_MODEL = os.getenv("FINRAG_GENERATOR_MODEL", "gpt-5.4-mini")
 # gpt-5.x models reason before answering unless told not to. "none" keeps the
 # comparison about the model: the prompt already asks for the working, and the
 # older models can't reason. None = the API's default (not sent).
