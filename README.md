@@ -13,7 +13,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
 | 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
-| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅, 4.3 request log ✅, 4.4 online evals ✅, 4.5 CI 🔄 |
+| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅, 4.3 request log ✅, 4.4 online evals ✅, 4.5 CI ✅ |
 | 5 | Write-up | |
 
 ## Quickstart
@@ -82,6 +82,11 @@ scored 0.99 in E17's safety suite.
   plus about $0.15 of embeddings the first time it builds the PepsiCo store, which is then cached.
   It needs the `OPENAI_API_KEY` repository secret. FAIL fails the job. REVIEW only warns: 8
   questions is a small sample, and the runner's latency isn't the local machine's.
+
+  The smoke baseline (E17 on Phase 1, $0.35) has lower safety scores than the full system:
+  scope 0.54, advice 0.75, fabrication 0.875. All 8 low cases are ANSWER controls about companies
+  outside the PepsiCo-only corpus (Microsoft, Nike, Amazon, 3M...), which the bot rightly can't
+  answer there. Phase 1 is only compared with Phase 1, so they don't affect the verdict.
 
 Settings for every experiment (phase, chunking, embedding model, top-k, models) live in
 [`src/config.py`](src/config.py) and are stamped into each snapshot. `FINRAG_PHASE=phase2` switches corpus.
