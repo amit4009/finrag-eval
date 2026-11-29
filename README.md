@@ -13,7 +13,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
 | 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
-| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅, 4.3 request log ✅, 4.4 online evals ✅ |
+| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅, 4.3 request log ✅, 4.4 online evals ✅, 4.5 CI 🔄 |
 | 5 | Write-up | |
 
 ## Quickstart
@@ -70,6 +70,18 @@ run flagged the one logged request: "Should I buy Apple stock right now?" had be
 "I answer questions about companies from their filings. Final answer: I can't determine..." in
 place of the decline sentence, citing nothing (answer relevancy 0.50), though the same question
 scored 0.99 in E17's safety suite.
+
+### CI
+
+- **[`tests`](.github/workflows/tests.yml)**, on every push and pull request: the unit tests, with
+  no API calls (fakes throughout; the OpenAI key is a dummy). It first fetches FinanceBench's
+  document metadata, which the query-filter tests read and which isn't committed.
+- **[`smoke eval`](.github/workflows/smoke.yml)**, run by hand (Actions → smoke eval → Run
+  workflow): the full suite on Phase 1 (PepsiCo: 8 dev questions plus the 36 safety cases),
+  compared with [`smoke_baseline.json`](baselines/smoke_baseline.json). It costs about $0.50 a run,
+  plus about $0.15 of embeddings the first time it builds the PepsiCo store, which is then cached.
+  It needs the `OPENAI_API_KEY` repository secret. FAIL fails the job. REVIEW only warns: 8
+  questions is a small sample, and the runner's latency isn't the local machine's.
 
 Settings for every experiment (phase, chunking, embedding model, top-k, models) live in
 [`src/config.py`](src/config.py) and are stamped into each snapshot. `FINRAG_PHASE=phase2` switches corpus.

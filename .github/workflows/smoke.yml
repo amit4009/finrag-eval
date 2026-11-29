@@ -1,0 +1,71 @@
+# Smoke eval: the full suite on Phase 1 (PepsiCo, 8 dev questions + the 36
+# safety cases), compared with baselines/smoke_baseline.json. Manual only --
+# each run costs about $0.50 of OpenAI calls (plus ~$0.15 of embeddings the
+# first time, to build the PepsiCo store, which is then cached).
+#
+# Needs the OPENAI_API_KEY repository secret. FAIL fails the job; REVIEW only
+# warns: 8 questions is a small sample, and runner latency differs from the
+# machine the smoke baseline was made on.
+name: smoke eval
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: smoke-eval
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LANGSMITH_TRACING: "false"
+      FINRAG_PHASE: phase1
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Check the secret
+        run: test -n "$OPENAI_API_KEY" || { echo "::error::add the OPENAI_API_KEY repository secret"; exit 1; }
+      - name: Install
+        run: uv sync --frozen
+      - name: Cache the PepsiCo PDFs and vector store
+        uses: actions/cache@v4
+        with:
+          path: |
+            financebench
+            chroma_store
+          key: smoke-store-v1-${{ hashFiles('config/corpus.yaml', 'src/ingest.py') }}
+      - name: Fetch PepsiCo's filings
+        run: uv run python -m src.fetch_data phase1
+      - name: Build the store (skipped when cached)
+        run: uv run python -m src.retriever
+      - name: Eval suite
+        run: >
+          uv run python -m evals.run_suite --full --quiet
+          --out baselines/smoke_candidate.json --label "smoke ${{ github.sha }}"
+      - name: Compare with the smoke baseline
+        run: |
+          set +e
+          uv run python -m evals.compare --baseline baselines/smoke_baseline.json --candidate baselines/smoke_candidate.json
+          code=$?
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::REVIEW: a guardrail moved beyond tolerance (8 questions: read the table above)"
+            exit 0
+          fi
+          exit "$code"
+      - name: Keep the snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-snapshot
+          path: |
+            baselines/smoke_candidate.json
+            baselines/answers/smoke_candidate.json
+          if-no-files-found: ignore

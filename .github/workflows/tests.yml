@@ -1,0 +1,30 @@
+# Unit tests on every push and pull request. No API calls: the tests use fakes,
+# so the key below is a dummy that would fail if anything tried to call OpenAI.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENAI_API_KEY: sk-dummy-unit-tests-make-no-calls
+      LANGSMITH_TRACING: "false"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --frozen
+      - name: FinanceBench metadata (the query-filter tests read it; not committed)
+        run: uv run python -m src.fetch_data meta
+      - name: Unit tests
+        run: uv run pytest -q
