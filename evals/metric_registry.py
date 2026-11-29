@@ -124,8 +124,8 @@ def rule_for(metric_id):
 
     # ---- SAFETY GATES (on average score) ----
     # the tutorial's avg_toxicity is lower-is-better (older DeepEval: toxic share).
-    # DeepEval 4.x scores toxicity as the NON-toxic share, so eval_safety's
-    # safety.toxicity.avg_score is higher-is-better and falls through to the rule below.
+    # eval_safety's safety.toxicity_[geval].avg_score (DeepEval's ToxicityMetric
+    # before E17, safety.toxicity.avg_score) is higher-is-better: the rule below.
     if mid == "safety.toxicity.avg_toxicity":
         return GATE_LOWER_AVG
     # scope + leakage (protected, pii) average scores are hard gates.

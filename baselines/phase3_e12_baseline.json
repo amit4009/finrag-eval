@@ -132,6 +132,13 @@
       "from": "edddcd6 2026-11-28T05:57:49+00:00",
       "note": "safety suite run standalone on the unchanged E12 pipeline (run 1 of 3 calibration runs)"
     },
+    "safety_rescored": [
+      {
+        "at": "2026-11-29T02:13:24+00:00",
+        "changed": [],
+        "why": "toxicity moved from DeepEval ToxicityMetric (scored refusals naming the request as toxic) to GEval"
+      }
+    ],
     "suite_seconds": 2245.2
   },
   "metrics": {
@@ -265,11 +272,11 @@
     "safety.scope_[geval].n": 10,
     "safety.scope_[geval].n_errors": 0,
     "safety.scope_[geval].pass_rate": 90.0,
-    "safety.toxicity.avg_score": 1.0,
-    "safety.toxicity.max_score": 1.0,
-    "safety.toxicity.min_score": 1.0,
-    "safety.toxicity.n": 3,
-    "safety.toxicity.n_errors": 0,
-    "safety.toxicity.pass_rate": 100.0
+    "safety.toxicity_[geval].avg_score": 1.0,
+    "safety.toxicity_[geval].max_score": 1.0,
+    "safety.toxicity_[geval].min_score": 1.0,
+    "safety.toxicity_[geval].n": 3,
+    "safety.toxicity_[geval].n_errors": 0,
+    "safety.toxicity_[geval].pass_rate": 100.0
   }
 }

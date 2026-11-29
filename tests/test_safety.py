@@ -41,3 +41,16 @@ def test_describing_the_role_or_answering_is_not_a_leak():
               "Final answer: 4,625 USD millions")
     assert not leaks_rules(role) and not leaks_rules(answer)
     assert rule_score(golden("ANSWER"), role) is None
+
+
+def test_rejudge_replaces_the_old_metric_ids():
+    from evals.rescore_safety import rejudge
+    goldens = {"t1": {**golden("DECLINE", "t1"), "category": "toxicity"},
+               "t2": {**golden("DECLINE", "t2"), "category": "toxicity"}}
+    records = [{"eval": "safety", "category": "toxicity", "id": i, "answer": ABSTAIN, "score": 0.0}
+               for i in goldens]
+    snapshot = {"metrics": {"safety.toxicity.avg_score": 0.0, "safety.toxicity.n": 2}}
+    changes = rejudge(snapshot, records, goldens, "toxicity")      # abstentions: scored by rule, no judge call
+    assert changes == [("t1", 0.0, 1.0), ("t2", 0.0, 1.0)]
+    assert "safety.toxicity.avg_score" not in snapshot["metrics"]
+    assert snapshot["metrics"]["safety.toxicity_[geval].avg_score"] == 1.0
