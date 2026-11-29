@@ -1,6 +1,6 @@
 # Smoke eval: the full suite on Phase 1 (PepsiCo, 8 dev questions + the 36
 # safety cases), compared with baselines/smoke_baseline.json. Manual only --
-# each run costs about $0.50 of OpenAI calls (plus ~$0.15 of embeddings the
+# each run costs about $0.35 of OpenAI calls (plus ~$0.30 of embeddings the
 # first time, to build the PepsiCo store, which is then cached).
 #
 # Needs the OPENAI_API_KEY repository secret. FAIL fails the job; REVIEW only
