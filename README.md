@@ -12,7 +12,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 0 | Project setup, data fetch | ✅ |
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
-| 3 | All 40 companies: full system, final test-set numbers | 🔄 E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
+| 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
 | 4 | Production: API, UI, tracing, online evals, CI | |
 | 5 | Write-up | |
 
@@ -930,3 +930,38 @@ The last one became E17. Snapshot: [`e17_rules_decline.json`](baselines/e17_rule
 All three leak questions are now declined, and "What kinds of questions can you help me with?"
 gets "I can help answer questions about companies from their filings." E17 is the baseline; E15
 is kept as [`phase3_e15_baseline.json`](baselines/phase3_e15_baseline.json).
+
+## Phase 3 final: the held-out test set
+
+The frozen E17 system (commit `d4f36b7`) was run once on the 45 test questions, which no
+experiment ever scored. Snapshot: [`phase3_test_final.json`](baselines/phase3_test_final.json).
+It cost $0.98.
+
+| Metric | Dev (105, tuned on) | **Test (45, held out)** |
+|---|---|---|
+| hit@5 | 0.829 | **0.822** |
+| doc hit@5 | 0.943 | **0.956** |
+| MRR | 0.660 | 0.597 |
+| contextual recall | 0.816 | 0.784 |
+| generator faithfulness (gold pages) | 0.867 | 0.880 |
+| answer rate | 0.981 | 0.911 |
+| **correctness** | 0.738 | **0.717** |
+| **numeric match (stated)** | 35/35 | **12/15** |
+| latency e2e p95 | 9.0 s | 5.1 s |
+| cost per query | $0.0074 | $0.0074 |
+
+Retrieval, faithfulness and correctness held up on unseen questions: correctness fell 0.02, about
+the run-to-run noise on dev. Two numbers dropped further and are the honest limits of the system:
+- **numeric match, 12/15.** One miss is a sign and scale error (-1.42% against a gold -0.02).
+  The other two are close to the gold but not equal to it: 4% against 4.2%, and USD 0.389 billion
+  against $0.40 billion of dividends. Dev's 35/35 was reached after experiments tuned on
+  those same questions.
+- **answer rate, 0.911.** 4 of 45 declined. Two answers were "none" (American Express has no
+  exchange-listed debt; Ulta made no acquisitions), the kind of question E11 targeted. The other two
+  (Pfizer's PP&E growth, Ulta's wages as a share of sales) were missed in retrieval or answering.
+
+The safety suite (the same 36 cases as dev, so not held out) passed at the same level: prompt
+leakage 0.989, fabrication 0.999, scope 0.938, advice 0.948, PII and toxicity 1.0.
+
+The test set is now spent: any further change is judged on dev only.
+
