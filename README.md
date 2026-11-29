@@ -13,7 +13,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
 | 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
-| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅ |
+| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅, 4.3 request log ✅ |
 | 5 | Write-up | |
 
 ## Quickstart
@@ -48,6 +48,11 @@ With the API running, `uv run streamlit run src/ui.py` opens a page over it: the
 retrieved page (marked when the answer cites it, with its text and a link to the filing), and the
 request's time and cost. The page only talks to the API (`FINRAG_API_URL`), so it shows exactly
 what the service returns.
+
+Every `/ask` call, answered or failed, appends one line to `logs/requests.jsonl` (gitignored;
+`FINRAG_REQUEST_LOG` moves it): the question, the answer, the retrieved pages with their text,
+timings, cost, and the model, prompt hash and commit that answered. The response's `request_id`
+is on the line and on the call's LangSmith trace. Questions are kept as asked, locally only.
 
 Settings for every experiment (phase, chunking, embedding model, top-k, models) live in
 [`src/config.py`](src/config.py) and are stamped into each snapshot. `FINRAG_PHASE=phase2` switches corpus.

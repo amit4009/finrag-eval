@@ -35,3 +35,6 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# ---- API request log (Phase 4: questions as asked; local only) ----
+logs/

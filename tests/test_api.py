@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -25,10 +26,11 @@ class FakePipeline:
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     def make(**kw):
         fake = FakePipeline(**kw)
         monkeypatch.setattr(api, "build_pipeline", lambda: fake)
+        monkeypatch.setattr(api, "LOG_PATH", tmp_path / "logs" / "requests.jsonl")
         usage.reset()
         return TestClient(api.app), fake
     yield make
@@ -86,3 +88,36 @@ def test_the_api_serves_the_prompt_the_suite_measures():
 def test_citations_are_read_off_the_answer():
     assert api.cited_pages("Capex $4,625 [PEPSICO_2021_10K p.62] and [3M_2018_10K p.5].") == {
         ("PEPSICO_2021_10K", 62), ("3M_2018_10K", 5)}
+
+
+def _log():
+    return [json.loads(line) for line in api.LOG_PATH.read_text(encoding="utf-8").splitlines()]
+
+
+def test_every_answer_is_logged_with_what_the_online_evals_need(client):
+    c, _ = client()
+    with c:
+        body = c.post("/ask", json={"question": "What was X's revenue in 2022?"}).json()
+    [line] = _log()
+    assert line["request_id"] == body["request_id"] and line["status"] == "ok"
+    assert line["question"] == "What was X's revenue in 2022?" and line["answer"] == body["answer"]
+    assert line["sources"][0]["text"] == "Revenue 10"                 # context for faithfulness
+    assert line["cost_usd"] == pytest.approx(0.15) and line["timings_ms"]["total"] == 300.0
+    assert line["prompt_hash"] == api.SERVED["prompt_hash"] and line["ts"]
+
+
+def test_a_failed_request_is_logged_too(client):
+    c, _ = client(fail=True)
+    with c:
+        assert c.post("/ask", json={"question": "What was X's revenue in 2022?"}).status_code == 503
+    [line] = _log()
+    assert (line["status"], line["error"]) == ("error", "RuntimeError")
+
+
+def test_a_log_that_cannot_be_written_does_not_fail_the_request(client, monkeypatch, tmp_path):
+    c, _ = client()
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("")
+    monkeypatch.setattr(api, "LOG_PATH", blocker / "requests.jsonl")   # parent is a file
+    with c:
+        assert c.post("/ask", json={"question": "What was X's revenue in 2022?"}).status_code == 200
