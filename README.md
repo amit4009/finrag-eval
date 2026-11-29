@@ -13,7 +13,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
 | 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
-| 4 | Production: API, UI, tracing, online evals, CI | |
+| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅ |
 | 5 | Write-up | |
 
 ## Quickstart
@@ -29,8 +29,20 @@ uv run python -m src.rag_pipeline           # ask one question end to end
 uv run python -m evals.run_suite --baseline --label "..."   # snapshot -> baselines/baseline.json
 uv run python -m evals.run_suite --label "my change"        # snapshot -> baselines/candidate.json
 uv run python -m evals.compare                              # PASS / REVIEW / FAIL
-uv run pytest                                               # unit tests (numeric matcher)
+uv run pytest                                               # unit tests (no API calls)
 ```
+
+Serve it (Phase 4):
+
+```bash
+uv run uvicorn src.api:app --port 8000      # loads the store once (~1 min), then:
+curl -X POST localhost:8000/ask -H "Content-Type: application/json"      -d '{"question": "What was PepsiCo capital expenditure in FY2021, in USD millions?"}'
+```
+
+`/ask` returns the answer, the retrieved pages, timings and that request's cost (about $0.0075);
+`/health` says which model, prompt hash and commit are served. Eval runs keep LangSmith off
+(`LANGSMITH_TRACING=false`); the service traces each `/ask` call into its own project,
+`finrag-eval-api` (`FINRAG_API_TRACING=false` turns it off).
 
 Settings for every experiment (phase, chunking, embedding model, top-k, models) live in
 [`src/config.py`](src/config.py) and are stamped into each snapshot. `FINRAG_PHASE=phase2` switches corpus.
