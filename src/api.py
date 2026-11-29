@@ -1,7 +1,8 @@
 """
 src/api.py -- the RAG pipeline as a web service (Phase 4).
 
-    POST /ask     {"question": "..."} -> answer, citations' sources, timings, cost
+    POST /ask     {"question": "..."} -> answer, the retrieved pages (text, and
+                  whether the answer cites them), timings, cost
     GET  /health  what is being served: generator model, prompt hash, commit
 
     uv run uvicorn src.api:app --port 8000
@@ -21,6 +22,7 @@ multi-user deployment would need per-request accounting first.
 """
 
 import os
+import re
 import subprocess
 import threading
 from contextlib import asynccontextmanager
@@ -80,17 +82,40 @@ class AskRequest(BaseModel):
 
 class Source(BaseModel):
     doc_name: str
-    page: int
+    page: int                 # 0-based, as cited: [doc_name p.N]
+    cited: bool               # does the answer cite this page?
+    text: str                 # the page as the generator saw it
+    pdf_url: str              # the filing on FinanceBench's GitHub (open at PDF page N + 1)
 
 
 class AskResponse(BaseModel):
     answer: str
     declined: bool            # the fixed abstain sentence: the filings retrieved don't answer it
-    sources: list[Source]     # the retrieved pages, in rank order (page numbers are 0-based)
+    sources: list[Source]     # the retrieved pages, in rank order
     timings_ms: dict[str, float]
     cost_usd: float
     generator_model: str
     prompt_hash: str
+
+
+PDF_BASE = "https://github.com/patronus-ai/financebench/blob/main/pdfs"
+CITATION = re.compile(r"\[([A-Za-z0-9_&.\-]+) p\.(\d+)\]")
+
+
+def cited_pages(answer):
+    """{(doc_name, page)} the answer cites as [doc_name p.N]."""
+    return {(doc, int(page)) for doc, page in CITATION.findall(answer)}
+
+
+def sources(result):
+    cited = cited_pages(result["answer"])
+    out = []
+    for src, chunk in zip(result["sources"], result["context"]):
+        doc, page = src["doc_name"], int(src["page"])
+        out.append({"doc_name": doc, "page": page, "cited": (doc, page) in cited,
+                    "text": chunk.split("\n", 1)[1] if "\n" in chunk else chunk,   # drop the [label] line
+                    "pdf_url": f"{PDF_BASE}/{doc}.pdf"})
+    return out
 
 
 def _total_usd():
@@ -123,7 +148,7 @@ def ask(req: AskRequest):
     return AskResponse(
         answer=result["answer"],
         declined=is_abstention(result["answer"]),
-        sources=result["sources"],
+        sources=sources(result),
         timings_ms={k: round(v, 1) for k, v in result["timings_ms"].items()},
         cost_usd=round(cost, 6),
         generator_model=SERVED["generator_model"],

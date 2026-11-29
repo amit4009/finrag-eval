@@ -18,8 +18,9 @@ class FakePipeline:
         if self.fail:
             raise RuntimeError("upstream down")
         usage.add("generator", "gpt-4o-mini", 1_000_000, 0)          # $0.15
-        return {"query": query, "context": ["..."], "answer": self.answer,
-                "sources": [{"doc_name": "X_2022_10K", "page": 3}],
+        return {"query": query, "context": ["[X_2022_10K p.3]\nRevenue 10", "[X_2022_10K p.9]\nOther"],
+                "answer": self.answer,
+                "sources": [{"doc_name": "X_2022_10K", "page": 3}, {"doc_name": "X_2022_10K", "page": 9}],
                 "timings_ms": {"retrieval": 100.04, "generation": 200.0, "total": 300.04}}
 
 
@@ -40,7 +41,9 @@ def test_ask_returns_the_answer_sources_timings_and_cost(client):
         r = c.post("/ask", json={"question": "What was X's revenue in 2022?"})
     assert r.status_code == 200
     body = r.json()
-    assert body["sources"] == [{"doc_name": "X_2022_10K", "page": 3}]
+    assert [(s["page"], s["cited"], s["text"]) for s in body["sources"]] == [(3, True, "Revenue 10"),
+                                                                             (9, False, "Other")]
+    assert body["sources"][0]["pdf_url"].endswith("/pdfs/X_2022_10K.pdf")
     assert body["declined"] is False
     assert body["timings_ms"]["total"] == 300.0
     assert body["cost_usd"] == pytest.approx(0.15)                      # this request's calls only
@@ -78,3 +81,8 @@ def test_health_says_what_is_served(client):
 def test_the_api_serves_the_prompt_the_suite_measures():
     from evals.run_suite import _prompt_hash
     assert api.SERVED["prompt_hash"] == _prompt_hash()
+
+
+def test_citations_are_read_off_the_answer():
+    assert api.cited_pages("Capex $4,625 [PEPSICO_2021_10K p.62] and [3M_2018_10K p.5].") == {
+        ("PEPSICO_2021_10K", 62), ("3M_2018_10K", 5)}

@@ -13,7 +13,7 @@ Every design choice is tested with a regression-gated eval suite (quality, safet
 | 1 | One company (PepsiCo): naive baseline | ✅ |
 | 2 | 8 companies: retrieval experiments | ✅ E1 ✅, E2 ❌, E3 ❌, E4 ✅, E5 ✅ |
 | 3 | All 40 companies: full system, final test-set numbers | ✅ E6 ✅, E7 ✅, E8 ❌, E9 ❌, E10 ✅, E11 ✅, E12 ✅, E13 ❌, E14 ❌, E15 ✅, E16 ❌, E17 ✅ |
-| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅ |
+| 4 | Production: API, UI, tracing, online evals, CI | 🔄 4.1 API ✅, 4.2 UI ✅ |
 | 5 | Write-up | |
 
 ## Quickstart
@@ -43,6 +43,11 @@ curl -X POST localhost:8000/ask -H "Content-Type: application/json"      -d '{"q
 `/health` says which model, prompt hash and commit are served. Eval runs keep LangSmith off
 (`LANGSMITH_TRACING=false`); the service traces each `/ask` call into its own project,
 `finrag-eval-api` (`FINRAG_API_TRACING=false` turns it off).
+
+With the API running, `uv run streamlit run src/ui.py` opens a page over it: the answer, each
+retrieved page (marked when the answer cites it, with its text and a link to the filing), and the
+request's time and cost. The page only talks to the API (`FINRAG_API_URL`), so it shows exactly
+what the service returns.
 
 Settings for every experiment (phase, chunking, embedding model, top-k, models) live in
 [`src/config.py`](src/config.py) and are stamped into each snapshot. `FINRAG_PHASE=phase2` switches corpus.
